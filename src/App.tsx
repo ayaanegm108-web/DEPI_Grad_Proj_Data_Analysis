@@ -1,0 +1,443 @@
+import { useCallback, useEffect, useState } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
+import { AlertTriangle, X } from 'lucide-react';
+import {
+  AppRole,
+  PageId,
+  SafetyBadge,
+  ThemeSettings,
+  UserProfile,
+} from './types';
+import { INITIAL_BADGES } from './data/nycData';
+import { CityDataProvider, useCityData } from './context/CityDataContext';
+import { TopNav } from './components/TopNav';
+import { FloatingCopilotDrawer } from './components/FloatingCopilotDrawer';
+import { HomePage } from './pages/HomePage';
+import { CityExplorerPage } from './pages/CityExplorerPage';
+import { CitizenPortalPage } from './pages/CitizenPortalPage';
+import { AnalyticsHubPage } from './pages/AnalyticsHubPage';
+import { AccountCopilotPage } from './pages/AccountCopilotPage';
+import { OfficialDispatchPage } from './pages/OfficialDispatchPage';
+import { ResearcherTrendsPage } from './pages/ResearcherTrendsPage';
+import { ResearcherSchemaLabPage } from './pages/ResearcherSchemaLabPage';
+
+function getDefaultPageForRole(role: AppRole): PageId {
+  if (role === 'official') return 'official_overview';
+  if (role === 'researcher') return 'researcher_trends';
+  return 'home';
+}
+
+const ROLE_ALLOWED_PAGES: Record<AppRole, PageId[]> = {
+  citizen: ['home', 'explorer', 'citizen', 'analytics', 'account'],
+  official: [
+    'official_overview',
+    'analytics',
+    'official_dispatch',
+    'official_settings',
+  ],
+  researcher: ['researcher_trends', 'researcher_schema', 'analytics'],
+};
+
+const STORAGE_KEYS = {
+  theme: 'citypulse_theme_v2',
+  role: 'citypulse_role_v1',
+  badges: 'citypulse_badges_v1',
+  profile: 'citypulse_profile_v1',
+};
+
+const DEFAULT_THEME: ThemeSettings = {
+  darkMode: true,
+  language: 'en',
+  accent: 'emerald',
+  fontPreset: 'institutional',
+  fontScale: 'standard',
+};
+
+const DEFAULT_PROFILE: UserProfile = {
+  fullName: 'Maya Lin-Rodriguez',
+  roleTitle: 'Senior Civic Operations Analyst',
+  agency: 'NYC Office of Civic Intelligence',
+  borough: 'queens',
+  email: 'operations@citypulse.nyc.example',
+  phone: '(212) 555-0194',
+  avatar: '/avatars/avatar-1.png',
+  bio: 'Coordinating 200m duplicate street hazard clustering and five-borough equity reviews across DOT, DEP, and FDNY.',
+  planId: 'civic-free',
+  copilotMode: 'gemini',
+  n8nWebhookUrl: '',
+  n8nApiHeader: '',
+};
+
+function loadStored<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function AppContent() {
+  const { tickets, mergeTicket } = useCityData();
+  const [activeRole, setActiveRole] = useState<AppRole>(() =>
+    loadStored<AppRole>(STORAGE_KEYS.role, 'official')
+  );
+  const [activePage, setActivePage] = useState<PageId>(() =>
+    getDefaultPageForRole(loadStored<AppRole>(STORAGE_KEYS.role, 'official'))
+  );
+  const [citizenTab, setCitizenTab] = useState<'report' | 'academy'>('report');
+  const [academyMissionId, setAcademyMissionId] = useState<number>(1);
+
+  const [mapsApiKey, setMapsApiKey] = useState<string>(
+    import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
+  );
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
+
+  const [theme, setTheme] = useState<ThemeSettings>(() =>
+    loadStored(STORAGE_KEYS.theme, DEFAULT_THEME)
+  );
+  const [badges, setBadges] = useState<SafetyBadge[]>(() =>
+    loadStored(STORAGE_KEYS.badges, INITIAL_BADGES)
+  );
+  const [profile, setProfile] = useState<UserProfile>(() => ({
+    ...DEFAULT_PROFILE,
+    ...loadStored<Partial<UserProfile>>(STORAGE_KEYS.profile, DEFAULT_PROFILE),
+  }));
+
+  // Resolve Google Maps API key from server endpoint if not baked into Vite env
+  useEffect(() => {
+    if (mapsApiKey) return;
+    let cancelled = false;
+    fetch('/api/config/maps')
+      .then((res) => res.json())
+      .then((data: { apiKey?: string }) => {
+        if (!cancelled && data.apiKey) {
+          setMapsApiKey(data.apiKey);
+        }
+      })
+      .catch(() => {
+        // Keep graceful fallback UI if config endpoint unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mapsApiKey]);
+
+  // Tier 1 + Tier 2 Google Maps Demo Key Quota Exceeded listener
+  useEffect(() => {
+    const onQuotaExceeded = () => setQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    };
+  }, []);
+
+  // Sync DOM theme attributes, dark mode class, RTL dir, and reading font scale
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme.darkMode) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    root.setAttribute('dir', theme.language === 'ar' ? 'rtl' : 'ltr');
+    root.setAttribute('lang', theme.language);
+    root.setAttribute('data-accent', theme.accent);
+    root.setAttribute('data-font-preset', theme.fontPreset);
+    root.style.fontSize =
+      theme.fontScale === 'large'
+        ? '18px'
+        : theme.fontScale === 'comfortable'
+        ? '17px'
+        : '16px';
+    try {
+      localStorage.setItem(STORAGE_KEYS.theme, JSON.stringify(theme));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.role, JSON.stringify(activeRole));
+    } catch {
+      // ignore
+    }
+  }, [activeRole]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.badges, JSON.stringify(badges));
+    } catch {
+      // ignore
+    }
+  }, [badges]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(profile));
+    } catch {
+      // ignore
+    }
+  }, [profile]);
+
+  const handleUpdateTheme = useCallback((patch: Partial<ThemeSettings>) => {
+    setTheme((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleChangeRole = useCallback((nextRole: AppRole) => {
+    setActiveRole(nextRole);
+    setActivePage(getDefaultPageForRole(nextRole));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleNavigate = useCallback(
+    (page: PageId, subTab?: 'report' | 'academy') => {
+      const allowed = ROLE_ALLOWED_PAGES[activeRole];
+      if (!allowed.includes(page)) {
+        setActivePage(getDefaultPageForRole(activeRole));
+        return;
+      }
+      setActivePage(page);
+      if (page === 'citizen' && subTab) {
+        setCitizenTab(subTab);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeRole]
+  );
+
+  const handleMergeTicket = useCallback(
+    (ticketId: string) => {
+      mergeTicket(ticketId);
+    },
+    [mergeTicket]
+  );
+
+  const handleCompleteMission = useCallback((missionId: number, score: number) => {
+    setBadges((prev) =>
+      prev.map((b) =>
+        b.missionId === missionId
+          ? {
+              ...b,
+              earned: true,
+              score,
+              earnedAt: new Date().toISOString(),
+            }
+          : b
+      )
+    );
+  }, []);
+
+  const handleLaunchMission = useCallback((missionId: number) => {
+    setAcademyMissionId(missionId);
+    setCitizenTab('academy');
+    setActivePage('citizen');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const hasMapsKey = Boolean(mapsApiKey);
+
+  const appShell = (
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090D16] dark:text-[#F1F5F9] transition-colors duration-150">
+      {quotaExceeded && (
+        <div
+          role="alert"
+          className="sticky top-0 z-50 w-full bg-amber-50 dark:bg-amber-950 border-b border-amber-300 dark:border-amber-800 px-4 py-2.5 text-xs text-amber-950 dark:text-amber-100"
+        >
+          <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                Google Maps daily quota reached on the demo key. Some map features may not load. To keep using Maps without limits, switch to your own Google Cloud project or see the{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold underline hover:opacity-80"
+                >
+                  Quota Exceeded guide
+                </a>
+                .
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setQuotaExceeded(false)}
+              aria-label="Dismiss quota warning"
+              className="p-1 rounded hover:bg-amber-200/60 dark:hover:bg-amber-900 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <TopNav
+        activePage={activePage}
+        activeRole={activeRole}
+        profile={profile}
+        onChangeRole={handleChangeRole}
+        onNavigate={handleNavigate}
+        theme={theme}
+        onUpdateTheme={handleUpdateTheme}
+      />
+
+      <main>
+        {/* ================= CITIZEN ROLE PAGES ================= */}
+        {activeRole === 'citizen' && activePage === 'home' && (
+          <HomePage
+            language={theme.language}
+            theme={theme}
+            activeRole={activeRole}
+            onSelectRole={(role, targetPage, subTab) => {
+              setActiveRole(role);
+              setActivePage(
+                ROLE_ALLOWED_PAGES[role].includes(targetPage)
+                  ? targetPage
+                  : getDefaultPageForRole(role)
+              );
+              if (role === 'citizen' && targetPage === 'citizen' && subTab) {
+                setCitizenTab(subTab);
+              }
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {activeRole === 'citizen' && activePage === 'explorer' && (
+          <CityExplorerPage
+            language={theme.language}
+            darkMode={theme.darkMode}
+            hasMapsKey={hasMapsKey}
+            activeRole={activeRole}
+            onChangeRole={handleChangeRole}
+            tickets={tickets}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {activeRole === 'citizen' && activePage === 'citizen' && (
+          <CitizenPortalPage
+            language={theme.language}
+            darkMode={theme.darkMode}
+            hasMapsKey={hasMapsKey}
+            activeRole={activeRole}
+            activeTab={citizenTab}
+            onTabChange={setCitizenTab}
+            tickets={tickets}
+            badges={badges}
+            userProfile={profile}
+            initialMissionId={academyMissionId}
+            onMergeTicket={handleMergeTicket}
+            onCompleteMission={handleCompleteMission}
+          />
+        )}
+
+        {activeRole === 'citizen' && activePage === 'account' && (
+          <AccountCopilotPage
+            language={theme.language}
+            activeRole={activeRole}
+            profile={profile}
+            badges={badges}
+            tickets={tickets}
+            onSaveProfile={setProfile}
+            onLaunchMission={handleLaunchMission}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {/* ================= GOVERNMENT OFFICIAL ROLE PAGES ================= */}
+        {activeRole === 'official' && activePage === 'official_overview' && (
+          <CityExplorerPage
+            language={theme.language}
+            darkMode={theme.darkMode}
+            hasMapsKey={hasMapsKey}
+            activeRole={activeRole}
+            onChangeRole={handleChangeRole}
+            tickets={tickets}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {activeRole === 'official' && activePage === 'official_dispatch' && (
+          <OfficialDispatchPage
+            language={theme.language}
+            officialProfile={{
+              fullName: profile.fullName,
+              agency: profile.agency,
+            }}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {activeRole === 'official' && activePage === 'official_settings' && (
+          <AccountCopilotPage
+            language={theme.language}
+            activeRole={activeRole}
+            profile={profile}
+            badges={badges}
+            tickets={tickets}
+            onSaveProfile={setProfile}
+            onLaunchMission={handleLaunchMission}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {/* ================= RESEARCHER ROLE PAGES ================= */}
+        {activeRole === 'researcher' && activePage === 'researcher_trends' && (
+          <ResearcherTrendsPage language={theme.language} />
+        )}
+
+        {activeRole === 'researcher' && activePage === 'researcher_schema' && (
+          <ResearcherSchemaLabPage language={theme.language} />
+        )}
+
+        {/* ================= SHARED POWER BI ANALYTICS HUB (ROLE-TAILORED) ================= */}
+        {activePage === 'analytics' && (
+          <AnalyticsHubPage
+            language={theme.language}
+            activeRole={activeRole}
+            onChangeRole={handleChangeRole}
+            tickets={tickets}
+          />
+        )}
+      </main>
+
+      <FloatingCopilotDrawer
+        language={theme.language}
+        activeRole={activeRole}
+        activePage={activePage}
+        userProfile={profile}
+        tickets={tickets}
+        badges={badges}
+        onNavigate={handleNavigate}
+      />
+    </div>
+  );
+
+  if (hasMapsKey) {
+    return (
+      <APIProvider
+        apiKey={mapsApiKey}
+        language={theme.language}
+        region="US"
+        libraries={['places', 'marker', 'geocoding']}
+      >
+        {appShell}
+      </APIProvider>
+    );
+  }
+
+  return appShell;
+}
+
+export default function App() {
+  return (
+    <CityDataProvider>
+      <AppContent />
+    </CityDataProvider>
+  );
+}

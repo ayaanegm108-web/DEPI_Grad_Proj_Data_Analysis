@@ -1,0 +1,88 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --cp-accent: #10b981;
+  --cp-accent-hover: #059669;
+  --cp-accent-soft: rgba(16, 185, 129, 0.1);
+  --cp-sky: #38bdf8;
+  --cp-night: #090d16;
+  --cp-font-display: "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --cp-font-body: "Public Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --cp-font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.dark {
+  --cp-accent-soft: rgba(16, 185, 129, 0.15);
+}
+
+[data-accent="emerald"] {
+  --cp-accent: #10b981;
+  --cp-accent-hover: #059669;
+  --cp-accent-soft: rgba(16, 185, 129, 0.12);
+}
+
+[data-accent="cobalt"] {
+  --cp-accent: #1d4ed8;
+  --cp-accent-hover: #1e40af;
+  --cp-accent-soft: rgba(29, 78, 216, 0.1);
+}
+
+[data-accent="teal"] {
+  --cp-accent: #0f766e;
+  --cp-accent-hover: #115e59;
+  --cp-accent-soft: rgba(15, 118, 110, 0.1);
+}
+
+[data-accent="amber"] {
+  --cp-accent: #b45309;
+  --cp-accent-hover: #92400e;
+  --cp-accent-soft: rgba(180, 83, 9, 0.1);
+}
+
+[data-accent="crimson"] {
+  --cp-accent: #b91c1c;
+  --cp-accent-hover: #991b1b;
+  --cp-accent-soft: rgba(185, 28, 28, 0.1);
+}
+
+[data-font-preset="institutional"] {
+  --cp-font-display: "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --cp-font-body: "Public Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+}
+
+[data-font-preset="modern"] {
+  --cp-font-display: "Manrope", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --cp-font-body: "DM Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+}
+
+[data-font-preset="editorial"] {
+  --cp-font-display: "Outfit", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --cp-font-body: "Source Serif 4", "IBM Plex Sans Arabic", Georgia, serif;
+}
+
+body {
+  font-family: var(--cp-font-body);
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--cp-font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--cp-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

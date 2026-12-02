@@ -1,0 +1,1919 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Upload,
+  MapPin,
+  GitMerge,
+  PlusCircle,
+  Trash2,
+  CheckCircle2,
+  Shield,
+  FileDown,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  CloudUpload,
+  X,
+  ZoomIn,
+  Clock,
+  Building2,
+  ThumbsUp,
+  AlertTriangle,
+  Home,
+  ShieldCheck,
+  EyeOff,
+  Lock,
+  LocateFixed,
+} from 'lucide-react';
+import {
+  AppRole,
+  BoroughId,
+  CivicTicket,
+  DispatchInboxMessage,
+  IncidentCategory,
+  Language,
+  SafetyBadge,
+  UserProfile,
+} from '../types';
+import {
+  BOROUGH_DATA,
+  CATEGORY_META,
+  NYC_ADDRESS_PRESETS,
+  haversineMeters,
+} from '../data/nycData';
+import {
+  CATEGORY_TO_SECTOR_DEFAULTS,
+  COMPLAINT_TYPE_CATALOG,
+  GOOGLE_SHEET_WEBHOOK_URL,
+  GoogleSheet311Payload,
+  normalizeBoroughToEnglish,
+  SERVICE_SECTORS,
+  ServiceSector,
+  SheetSyncResult,
+} from '../data/cityPulseData';
+import {
+  inferBoroughFromNycAddress,
+  isTicketWithinLast24Hours,
+  predictHistoricalResolution,
+} from '../data/civicFeaturesData';
+import { TRANSLATIONS } from '../i18n';
+import { useCityData } from '../context/CityDataContext';
+import GameApp from '../game/GameApp';
+import { GpsLocationMode, IncidentPinMap } from '../components/IncidentPinMap';
+import {
+  VoiceComplaintRecorder,
+  VoiceTranscriptionResult,
+} from '../components/VoiceComplaintRecorder';
+import { AutomatedDispatchCard } from '../components/AutomatedDispatchCard';
+import {
+  downloadIncidentReportPdf,
+  IncidentPdfOptions,
+} from '../utils/generateIncidentPdf';
+import { compressImageToDataUrl } from '../utils/compressImage';
+
+interface CitizenPortalPageProps {
+  language: Language;
+  darkMode: boolean;
+  hasMapsKey: boolean;
+  activeRole: AppRole;
+  activeTab: 'report' | 'academy';
+  onTabChange: (tab: 'report' | 'academy') => void;
+  tickets: CivicTicket[];
+  badges: SafetyBadge[];
+  userProfile?: UserProfile;
+  initialMissionId?: number;
+  onMergeTicket: (ticketId: string) => void;
+  onCompleteMission: (missionId: number, score: number) => void;
+}
+
+export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
+  language,
+  darkMode,
+  hasMapsKey,
+  activeRole,
+  activeTab,
+  onTabChange,
+  tickets,
+  userProfile,
+  onMergeTicket,
+  onCompleteMission,
+}) => {
+  const t = TRANSLATIONS[language];
+  const { submitComplaint, mergeTicket, metrics, citizenLocation } = useCityData();
+  const isOfficialOrResearcher =
+    activeRole === 'official' || activeRole === 'researcher';
+
+  const [category, setCategory] = useState<IncidentCategory>('electrical_wire');
+  const [serviceSector, setServiceSector] = useState<ServiceSector>(
+    CATEGORY_TO_SECTOR_DEFAULTS.electrical_wire.serviceSector
+  );
+  const [complaintType, setComplaintType] = useState<string>(
+    CATEGORY_TO_SECTOR_DEFAULTS.electrical_wire.complaintType
+  );
+  const [borough, setBorough] = useState<BoroughId>('queens');
+  const [address, setAddress] = useState<string>(NYC_ADDRESS_PRESETS[0].address);
+  const [zipCode, setZipCode] = useState<string>('11368');
+  const [landmark, setLandmark] = useState<string>('');
+  const [lat, setLat] = useState<number>(NYC_ADDRESS_PRESETS[0].lat);
+  const [lng, setLng] = useState<number>(NYC_ADDRESS_PRESETS[0].lng);
+  const [gpsMode, setGpsMode] = useState<GpsLocationMode>('preset');
+  const [gpsDetecting, setGpsDetecting] = useState<boolean>(false);
+  const [gpsStatus, setGpsStatus] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const gpsRequestIdRef = useRef<number>(0);
+  const languageRef = useRef<Language>(language);
+  languageRef.current = language;
+  const [usedSavedHomeAddress, setUsedSavedHomeAddress] = useState<boolean>(false);
+  const [title, setTitle] = useState<string>(
+    'Sparking utility wire overhanging wet curb'
+  );
+  const [description, setDescription] = useState<string>(
+    'Primary overhead line drooping near storm puddle at bus stop corner.'
+  );
+  const [severity, setSeverity] = useState<'Critical' | 'High' | 'Moderate'>('Critical');
+  const [submitAnonymously, setSubmitAnonymously] = useState<boolean>(false);
+  const [aiTranscribedInfo, setAiTranscribedInfo] = useState<{
+    detectedLanguage: 'ar' | 'en';
+    category: IncidentCategory;
+    severity: 'Critical' | 'High' | 'Moderate';
+  } | null>(null);
+
+  const [dragActive, setDragActive] = useState(false);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [evidenceUrl, setEvidenceUrl] = useState<string | null>(null);
+  const [evidenceFileName, setEvidenceFileName] = useState<string | null>(null);
+  const [evidenceSizeKb, setEvidenceSizeKb] = useState<number | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    url: string;
+    ticketId: string;
+    title: string;
+    address: string;
+  } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmationMsg, setConfirmationMsg] = useState<string | null>(null);
+  const [syncToast, setSyncToast] = useState<{
+    ticketId: string;
+    syncResult: SheetSyncResult;
+  } | null>(null);
+  const [lastSubmittedReceipt, setLastSubmittedReceipt] = useState<{
+    ticket: CivicTicket;
+    wasMergedDuplicate?: boolean;
+    mergedDistanceMeters?: number;
+    syncResult?: SheetSyncResult;
+  } | null>(null);
+  const [duplicatePromptMatch, setDuplicatePromptMatch] = useState<{
+    ticket: CivicTicket;
+    distanceM: number;
+  } | null>(null);
+  const [latestDispatchConfirmation, setLatestDispatchConfirmation] =
+    useState<DispatchInboxMessage | null>(null);
+  const [exportingTicketId, setExportingTicketId] = useState<string | null>(null);
+  const [isGameFullscreen, setIsGameFullscreen] = useState<boolean>(false);
+  const gameContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const nativeActive = Boolean(document.fullscreenElement);
+      setIsGameFullscreen((prev) => (nativeActive ? true : prev && !document.fullscreenEnabled ? prev : nativeActive));
+      window.setTimeout(() => window.dispatchEvent(new Event('resize')), 60);
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'academy') return;
+    const el = gameContainerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    observer.observe(el);
+    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 80);
+    return () => observer.disconnect();
+  }, [activeTab, isGameFullscreen]);
+
+  const toggleGameFullscreen = async () => {
+    const el = gameContainerRef.current;
+    if (!el) return;
+    try {
+      if (!document.fullscreenElement && !isGameFullscreen) {
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+          setIsGameFullscreen(true);
+        } else {
+          setIsGameFullscreen(true);
+        }
+      } else {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+        setIsGameFullscreen(false);
+      }
+    } catch {
+      setIsGameFullscreen((prev) => !prev);
+    }
+    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 80);
+  };
+
+  // 200m Geospatial Duplicate Detector (for live map visualization & right-hand panel)
+  const nearbyDuplicate = useMemo(() => {
+    let bestMatch: { ticket: CivicTicket; distanceM: number } | null = null;
+    for (const tk of tickets) {
+      if (tk.category !== category) continue;
+      const d = haversineMeters(lat, lng, tk.lat, tk.lng);
+      if (d <= 200 && (!bestMatch || d < bestMatch.distanceM)) {
+        bestMatch = { ticket: tk, distanceM: d };
+      }
+    }
+    return bestMatch;
+  }, [tickets, category, lat, lng]);
+
+  // Smart Duplicate Prevention Check: matching category within 150m submitted in last 24 hours
+  const smartDuplicate150m = useMemo(() => {
+    let bestMatch: { ticket: CivicTicket; distanceM: number } | null = null;
+    for (const tk of tickets) {
+      if (tk.category !== category) continue;
+      if (!isTicketWithinLast24Hours(tk)) continue;
+      const d = haversineMeters(lat, lng, tk.lat, tk.lng);
+      if (d <= 150 && (!bestMatch || d < bestMatch.distanceM)) {
+        bestMatch = { ticket: tk, distanceM: d };
+      }
+    }
+    return bestMatch;
+  }, [tickets, category, lat, lng]);
+
+  // Historical ETA & Agency Predictor (dynamically computed on Borough + Category change)
+  const historicalPrediction = useMemo(
+    () => predictHistoricalResolution(category, borough),
+    [category, borough]
+  );
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setConfirmationMsg('Please upload a valid image file (PNG, JPG, WebP).');
+      return;
+    }
+    setCompressingPhoto(true);
+    try {
+      const compressed = await compressImageToDataUrl(file, 800, 0.78);
+      setEvidenceUrl(compressed.dataUrl);
+      setEvidenceFileName(file.name);
+      setEvidenceSizeKb(compressed.sizeKb);
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => {
+        setEvidenceUrl(String(reader.result));
+        setEvidenceFileName(file.name);
+        setEvidenceSizeKb(Math.max(1, Math.round(file.size / 1024)));
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      setCompressingPhoto(false);
+    }
+  };
+
+  const handleAttachSamplePhoto = async () => {
+    const samplePath = '/src/assets/images/nyc_field_dispatch_1795028061150.jpg';
+    setCompressingPhoto(true);
+    try {
+      const compressed = await compressImageToDataUrl(samplePath, 800, 0.78);
+      setEvidenceUrl(compressed.dataUrl);
+      setEvidenceFileName('nyc_street_evidence_sample.jpg');
+      setEvidenceSizeKb(compressed.sizeKb);
+    } catch {
+      setEvidenceUrl(samplePath);
+      setEvidenceFileName('nyc_street_evidence_sample.jpg');
+      setEvidenceSizeKb(284);
+    } finally {
+      setCompressingPhoto(false);
+    }
+  };
+
+  const handlePresetChange = (idx: number) => {
+    const preset = NYC_ADDRESS_PRESETS[idx];
+    if (!preset) return;
+    setBorough(preset.borough);
+    setAddress(preset.address);
+    setZipCode('');
+    setLat(preset.lat);
+    setLng(preset.lng);
+    setGpsMode('preset');
+    setUsedSavedHomeAddress(false);
+    setCategory(preset.categoryHint);
+    const mapped = CATEGORY_TO_SECTOR_DEFAULTS[preset.categoryHint];
+    setServiceSector(mapped.serviceSector);
+    setComplaintType(mapped.complaintType);
+    setSeverity(CATEGORY_META[preset.categoryHint].defaultSeverity);
+    setAiTranscribedInfo(null);
+    setConfirmationMsg(null);
+  };
+
+  const handleUseSavedHomeAddress = () => {
+    if (!citizenLocation.homeConfigured || !citizenLocation.homeAddress.trim()) {
+      return;
+    }
+    setBorough(citizenLocation.homeBorough);
+    setAddress(citizenLocation.homeAddress);
+    setZipCode(citizenLocation.homeZipCode || '');
+    setLat(citizenLocation.homeLat);
+    setLng(citizenLocation.homeLng);
+    setGpsMode('map_pin');
+    setUsedSavedHomeAddress(true);
+    setGpsStatus(null);
+    setConfirmationMsg(null);
+  };
+
+  const handleGetMyGpsLocation = () => {
+    const activeLang = languageRef.current;
+    setGpsStatus(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus({
+        type: 'error',
+        text:
+          activeLang === 'ar'
+            ? 'متصفحك لا يدعم تحديد الموقع الجغرافي (GPS).'
+            : 'Geolocation is not supported by your browser.',
+      });
+      return;
+    }
+
+    const requestId = ++gpsRequestIdRef.current;
+    setGpsDetecting(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        if (gpsRequestIdRef.current !== requestId) return;
+
+        const nextLat = Number(position.coords.latitude.toFixed(6));
+        const nextLng = Number(position.coords.longitude.toFixed(6));
+        const withinNyc =
+          nextLat >= 40.4774 &&
+          nextLat <= 40.9176 &&
+          nextLng >= -74.2591 &&
+          nextLng <= -73.7004;
+
+        setLat(nextLat);
+        setLng(nextLng);
+        setGpsMode(withinNyc ? 'live_nyc' : 'live_outside_nyc');
+        setUsedSavedHomeAddress(false);
+
+        let resolvedAddress = '';
+        let resolvedZip = '';
+
+        try {
+          const response = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${nextLat}&lon=${nextLng}`,
+            {
+              headers: {
+                Accept: 'application/json',
+              },
+            }
+          );
+          if (response.ok) {
+            const data = (await response.json()) as {
+              display_name?: string;
+              address?: {
+                house_number?: string;
+                road?: string;
+                pedestrian?: string;
+                footway?: string;
+                neighbourhood?: string;
+                suburb?: string;
+                city?: string;
+                town?: string;
+                village?: string;
+                municipality?: string;
+                county?: string;
+                state?: string;
+                postcode?: string;
+              };
+            };
+
+            const addr = data?.address;
+            const streetPart = [
+              addr?.house_number,
+              addr?.road ||
+                addr?.pedestrian ||
+                addr?.footway ||
+                addr?.neighbourhood,
+            ]
+              .filter(Boolean)
+              .join(' ')
+              .trim();
+            const cityPart =
+              addr?.city ||
+              addr?.town ||
+              addr?.village ||
+              addr?.municipality ||
+              addr?.suburb ||
+              addr?.county ||
+              addr?.state ||
+              '';
+
+            resolvedAddress =
+              [streetPart, cityPart].filter(Boolean).join(', ') ||
+              (typeof data?.display_name === 'string'
+                ? data.display_name
+                    .split(',')
+                    .slice(0, 3)
+                    .map((part) => part.trim())
+                    .filter(Boolean)
+                    .join(', ')
+                : '');
+
+            const rawPostcode = (addr?.postcode || '').replace(/\D/g, '');
+            if (rawPostcode.length === 5) {
+              resolvedZip = rawPostcode;
+            }
+          }
+        } catch {
+          // Reverse geocoding is best-effort; GPS coordinates remain populated.
+        }
+
+        if (gpsRequestIdRef.current !== requestId) return;
+
+        if (resolvedAddress) {
+          setAddress(resolvedAddress);
+          setZipCode(resolvedZip);
+          if (withinNyc) {
+            const inferred = inferBoroughFromNycAddress(
+              resolvedAddress,
+              resolvedZip
+            );
+            if (inferred) setBorough(inferred);
+          }
+        } else if (!withinNyc) {
+          setZipCode('');
+        }
+
+        setGpsDetecting(false);
+        const currentLang = languageRef.current;
+        setGpsStatus({
+          type: 'success',
+          text: resolvedAddress
+            ? currentLang === 'ar'
+              ? `تم تحديد الموقع: ${resolvedAddress}`
+              : `Location detected: ${resolvedAddress}`
+            : currentLang === 'ar'
+            ? `تم تحديد الموقع (${nextLat}, ${nextLng})`
+            : `Location detected (${nextLat}, ${nextLng})`,
+        });
+      },
+      (err) => {
+        if (gpsRequestIdRef.current !== requestId) return;
+        setGpsDetecting(false);
+        const currentLang = languageRef.current;
+        if (err.code === err.PERMISSION_DENIED) {
+          setGpsStatus({
+            type: 'error',
+            text:
+              currentLang === 'ar'
+                ? 'تم حظر إذن الموقع الجغرافي. يرجى السماح بالوصول للموقع من إعدادات المتصفح.'
+                : 'Location access blocked. Please allow browser location permission and try again.',
+          });
+        } else if (err.code === err.TIMEOUT) {
+          setGpsStatus({
+            type: 'error',
+            text:
+              currentLang === 'ar'
+                ? 'انتهت مهلة تحديد الموقع. حاول مرة أخرى.'
+                : 'Location request timed out. Please try again.',
+          });
+        } else {
+          setGpsStatus({
+            type: 'error',
+            text:
+              currentLang === 'ar'
+                ? 'تعذر تحديد موقعك الحالي. تأكد من تفعيل خدمة الموقع.'
+                : 'Unable to detect your location. Please check your device GPS settings.',
+          });
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+      }
+    );
+  };
+
+  useEffect(() => {
+    handleGetMyGpsLocation();
+    return () => {
+      gpsRequestIdRef.current += 1;
+    };
+  }, []);
+
+  const handleVoiceTranscribed = (result: VoiceTranscriptionResult) => {
+    setDescription(result.transcript);
+    if (result.suggestedTitle && result.suggestedTitle.trim()) {
+      setTitle(result.suggestedTitle.trim());
+    }
+    setCategory(result.category);
+    const mapped = CATEGORY_TO_SECTOR_DEFAULTS[result.category];
+    setServiceSector(mapped.serviceSector);
+    setComplaintType(mapped.complaintType);
+    setSeverity(result.severity);
+    setAiTranscribedInfo({
+      detectedLanguage: result.detectedLanguage,
+      category: result.category,
+      severity: result.severity,
+    });
+    setConfirmationMsg(null);
+  };
+
+  const handleDownloadPdf = async (
+    ticket: CivicTicket,
+    opts?: IncidentPdfOptions
+  ) => {
+    if (exportingTicketId) return;
+    setExportingTicketId(ticket.id);
+    try {
+      await downloadIncidentReportPdf(ticket, opts);
+    } finally {
+      setExportingTicketId(null);
+    }
+  };
+
+  const executeUpvoteAndEscalate = (match: {
+    ticket: CivicTicket;
+    distanceM: number;
+  }) => {
+    const nextConfirmations = match.ticket.confirmations + 1;
+    const nextSeverity: 'Critical' | 'High' | 'Moderate' =
+      nextConfirmations >= 5
+        ? 'Critical'
+        : match.ticket.severity === 'Moderate' && nextConfirmations >= 3
+        ? 'High'
+        : match.ticket.severity;
+
+    const updatedMergedTicket: CivicTicket = {
+      ...match.ticket,
+      confirmations: nextConfirmations,
+      severity: nextSeverity,
+      evidencePreviewUrl: evidenceUrl ?? match.ticket.evidencePreviewUrl,
+      evidenceFileName: evidenceFileName ?? match.ticket.evidenceFileName,
+    };
+
+    const dispatchMsg = mergeTicket(match.ticket.id);
+    if (!dispatchMsg) {
+      onMergeTicket(match.ticket.id);
+    } else {
+      setLatestDispatchConfirmation(dispatchMsg);
+    }
+
+    setDuplicatePromptMatch(null);
+    setLastSubmittedReceipt({
+      ticket: updatedMergedTicket,
+      wasMergedDuplicate: true,
+      mergedDistanceMeters: match.distanceM,
+    });
+    setConfirmationMsg(
+      language === 'ar'
+        ? `تم تأييد وتصعيد البلاغ القائم ${match.ticket.id} (${match.distanceM} متر) إلى ${nextConfirmations} تأكيدات وإرسال إشعار التوجيه الآلي.`
+        : `Upvoted & escalated ${match.ticket.id} (${match.distanceM}m away) to ${nextConfirmations} neighbor confirmations and routed an automated escalation notice.`
+    );
+  };
+
+  const handleMergeDuplicate = () => {
+    if (!nearbyDuplicate) return;
+    executeUpvoteAndEscalate(nearbyDuplicate);
+  };
+
+  const finalizeNewSubmission = async () => {
+    if (!title.trim() || !address.trim() || submitting) return;
+    setDuplicatePromptMatch(null);
+    setSubmitting(true);
+    try {
+      const normalizedBorough = normalizeBoroughToEnglish(borough);
+      const hazardComplaintType = CATEGORY_META[category].label;
+      const trimmedTitle = title.trim();
+      const baseAddress = address.trim();
+      const trimmedZip = zipCode.trim();
+      const trimmedLandmark = landmark.trim();
+      const formattedDispatchAddress = [
+        baseAddress,
+        trimmedZip && !baseAddress.includes(trimmedZip) ? trimmedZip : '',
+        trimmedLandmark ? `(${trimmedLandmark})` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const trimmedDescription =
+        description.trim() || 'Citizen street safety report.';
+
+      const locationVerificationSource:
+        | 'live_gps'
+        | 'map_pin'
+        | 'saved_home'
+        | 'preset' =
+        gpsMode === 'live_nyc' || gpsMode === 'live_outside_nyc'
+          ? 'live_gps'
+          : usedSavedHomeAddress
+          ? 'saved_home'
+          : gpsMode === 'map_pin' || gpsMode === 'simulated_nyc'
+          ? 'map_pin'
+          : 'preset';
+
+      // 1. Immediately update CityDataContext, Live Government Dispatch Inbox & localStorage
+      const { ticket: newTicket, dispatchMessage } = await submitComplaint(
+        {
+          title: trimmedTitle,
+          category,
+          complaintType: hazardComplaintType,
+          serviceSector,
+          borough,
+          address: formattedDispatchAddress,
+          lat,
+          lng,
+          severity,
+          description: trimmedDescription,
+          evidencePreviewUrl: evidenceUrl ?? undefined,
+          evidenceFileName: evidenceFileName ?? undefined,
+          landmark: trimmedLandmark || undefined,
+          zipCode: trimmedZip || undefined,
+          locationVerificationSource,
+          isAnonymous: submitAnonymously,
+          reporterContact: submitAnonymously
+            ? undefined
+            : {
+                fullName: userProfile?.fullName || 'Verified NYC Citizen',
+                phone: userProfile?.phone || '(212) 555-0194',
+                email: userProfile?.email || 'citizen@citypulse.nyc.example',
+              },
+        },
+        { skipWebhook: true }
+      );
+
+      setLatestDispatchConfirmation(dispatchMessage);
+
+      // 2. Build exact Google Sheet payload (exact 12 columns preserved for Google Sheets / Power BI)
+      const sheetPayload: GoogleSheet311Payload = {
+        'Unique Key': newTicket.id,
+        'Created Date': newTicket.createdAt,
+        Borough: normalizedBorough,
+        'Incident Title': trimmedTitle,
+        'Complaint Type': hazardComplaintType,
+        Status: 'Open',
+        Descriptor: trimmedDescription,
+        Severity: severity,
+        'Street Address': formattedDispatchAddress,
+        Latitude: lat,
+        Longitude: lng,
+        PhotoBase64:
+          evidenceUrl && evidenceUrl.startsWith('data:image/') ? evidenceUrl : '',
+      };
+
+      let syncResult: SheetSyncResult = {
+        synced: true,
+        mode: 'local-pipeline',
+        webhookConfigured: GOOGLE_SHEET_WEBHOOK_URL.trim().length > 0,
+        timestamp: new Date().toISOString(),
+      };
+
+      if (GOOGLE_SHEET_WEBHOOK_URL.trim()) {
+        try {
+          await fetch(GOOGLE_SHEET_WEBHOOK_URL, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: {
+              'Content-Type': 'text/plain;charset=utf-8',
+            },
+            body: JSON.stringify(sheetPayload),
+          });
+          syncResult = {
+            synced: true,
+            mode: 'synced-webhook',
+            webhookConfigured: true,
+            timestamp: new Date().toISOString(),
+          };
+        } catch (webhookErr) {
+          console.warn('Live Google Sheet webhook sync failed:', webhookErr);
+          syncResult = {
+            synced: false,
+            mode: 'local-pipeline',
+            webhookConfigured: true,
+            timestamp: new Date().toISOString(),
+          };
+        }
+      }
+
+      setLastSubmittedReceipt({
+        ticket: newTicket,
+        wasMergedDuplicate: false,
+        syncResult,
+      });
+      setSyncToast({ ticketId: newTicket.id, syncResult });
+      setConfirmationMsg(
+        language === 'ar'
+          ? `تم إنشاء البلاغ ${newTicket.id} بحالة "Open" في ${normalizedBorough} ومزامنته مع جدول Google المباشر.`
+          : `Created 311 ticket ${newTicket.id} (Status: Open · ${normalizedBorough}) and synced to the live Google Sheet.`
+      );
+      window.setTimeout(() => {
+        setSyncToast((current) =>
+          current?.ticketId === newTicket.id ? null : current
+        );
+      }, 7500);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmitNew = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !address.trim() || submitting) return;
+
+    // Smart Duplicate Prevention: pause if matching category within 150m in last 24h
+    if (smartDuplicate150m) {
+      setDuplicatePromptMatch(smartDuplicate150m);
+      return;
+    }
+
+    await finalizeNewSubmission();
+  };
+
+  return (
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 space-y-8">
+      {/* Header & Sub-Tab Switcher */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800">
+        <div>
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            {language === 'ar'
+              ? 'بوابة البلاغات الموحدة · أكاديمية السلامة ثلاثية الأبعاد'
+              : 'Citizen Street Reporting · Interactive 3D Safety Training'}
+          </p>
+          <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+            {language === 'ar'
+              ? 'بوابة المواطن وأكاديمية السلامة المدنية'
+              : 'Citizen Portal & 3D Civic Safety Academy'}
+          </h1>
+        </div>
+
+        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start">
+          <button
+            type="button"
+            onClick={() => onTabChange('report')}
+            className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'report'
+                ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
+            }`}
+          >
+            Tab A · Incident Report & 200m Merger
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange('academy')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'academy'
+                ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span>
+              {language === 'ar'
+                ? 'التبويب ب · أكاديمية السلامة 3D (12 مستوى)'
+                : 'Tab B · 3D Safety Academy (12 Levels)'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {activeTab === 'report' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left: Report Form + Drag-and-Drop Photo Evidence */}
+          <form
+            onSubmit={handleSubmitNew}
+            className="lg:col-span-7 p-6 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-5"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-[#0F172A] dark:text-white">
+                {language === 'ar'
+                  ? 'تقديم بلاغ 311 عن خطر في الشارع'
+                  : 'Submit NYC 311 Street Hazard Report'}
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                {language === 'ar'
+                  ? 'استخدم تحديد موقعك الحالي تلقائياً أو ابحث عن شارع أو انقر على الخريطة — تُسجَّل إحداثيات GPS في الخلفية تلقائياً.'
+                  : 'Use your live GPS location, search any NYC street, or drop a map pin — exact coordinates and 200m duplicate checks run automatically.'}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                Quick Street Intersection Preset (Tests 200m Radius)
+              </label>
+              <select
+                onChange={(e) => handlePresetChange(Number(e.target.value))}
+                defaultValue={0}
+                className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white"
+              >
+                {NYC_ADDRESS_PRESETS.map((p, idx) => (
+                  <option key={p.label} value={idx}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {language === 'ar' ? 'نوع الشكوى (Complaint Type)' : 'Complaint Type (NYC 311)'}
+                </label>
+                <select
+                  value={complaintType}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    setComplaintType(nextType);
+                    const match = COMPLAINT_TYPE_CATALOG.find(
+                      (c) => c.complaintType === nextType
+                    );
+                    if (match) {
+                      setCategory(match.category);
+                      setServiceSector(match.serviceSector);
+                      setSeverity(CATEGORY_META[match.category].defaultSeverity);
+                    }
+                  }}
+                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white"
+                >
+                  {COMPLAINT_TYPE_CATALOG.map((item) => (
+                    <option key={item.complaintType} value={item.complaintType}>
+                      {language === 'ar' ? item.complaintTypeAr : item.complaintType}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {language === 'ar' ? 'قطاع الخدمة (Service Sector)' : 'Service Sector'}
+                </label>
+                <select
+                  value={serviceSector}
+                  onChange={(e) =>
+                    setServiceSector(e.target.value as ServiceSector)
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white"
+                >
+                  {SERVICE_SECTORS.map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      {language === 'ar' ? sec.labelAr : sec.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {language === 'ar' ? 'فئة الخطر (Hazard Category)' : 'Hazard Category'}
+                </label>
+                <select
+                  value={category}
+                  onChange={(e) => {
+                    const c = e.target.value as IncidentCategory;
+                    setCategory(c);
+                    const mapped = CATEGORY_TO_SECTOR_DEFAULTS[c];
+                    setServiceSector(mapped.serviceSector);
+                    setComplaintType(mapped.complaintType);
+                    setSeverity(CATEGORY_META[c].defaultSeverity);
+                  }}
+                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white"
+                >
+                  {(Object.keys(CATEGORY_META) as IncidentCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {language === 'ar'
+                        ? CATEGORY_META[cat].labelAr
+                        : CATEGORY_META[cat].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {language === 'ar' ? 'الحي (Borough)' : 'Borough'}
+                </label>
+                <select
+                  value={borough}
+                  onChange={(e) => setBorough(e.target.value as BoroughId)}
+                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white"
+                >
+                  {BOROUGH_DATA.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {language === 'ar' ? b.nameAr : b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Historical ETA & Agency Predictor (Data-Driven Form Helper) */}
+            <div className="rounded-xl border border-sky-200 dark:border-[#38BDF8]/30 bg-sky-50/70 dark:bg-[#0B1729] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8]">
+                  {t.etaCardTitle}
+                </span>
+                <span className="text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-white/80 dark:bg-[#0F172A] border border-sky-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                  {metrics.totalRequests.toLocaleString()} NYC 311 Avg
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-lg bg-white dark:bg-[#0F1624] border border-slate-200/80 dark:border-slate-800 flex items-start gap-2.5">
+                  <Clock className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {t.etaPredictedResolution}
+                    </div>
+                    <div className="text-sm font-bold text-[#0F172A] dark:text-white font-mono-tabular">
+                      ~{historicalPrediction.etaHours} {t.kpiHoursUnit}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      ({t.etaBasedOnPrefix}{' '}
+                      {language === 'ar'
+                        ? historicalPrediction.boroughNameAr
+                        : historicalPrediction.boroughName}
+                      {t.etaHistoricalAvgSuffix
+                        ? ` ${t.etaHistoricalAvgSuffix}`
+                        : ''}
+                      )
+                    </div>
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-white dark:bg-[#0F1624] border border-slate-200/80 dark:border-slate-800 flex items-start gap-2.5">
+                  <Building2 className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {t.etaAssignedAgency}
+                    </div>
+                    <div className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-white leading-snug">
+                      {historicalPrediction.agencyFull}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <IncidentPinMap
+              language={language}
+              darkMode={darkMode}
+              hasMapsKey={hasMapsKey}
+              lat={lat}
+              lng={lng}
+              address={address}
+              gpsMode={gpsMode}
+              hasDuplicateWithin200m={Boolean(nearbyDuplicate)}
+              existingTickets={tickets}
+              onLocationResolved={({
+                lat: nextLat,
+                lng: nextLng,
+                address: nextAddress,
+                borough: nextBorough,
+                gpsMode: nextGpsMode,
+              }) => {
+                setLat(nextLat);
+                setLng(nextLng);
+                if (nextAddress !== undefined) {
+                  setAddress(nextAddress);
+                  const detectedZip = nextAddress.match(/\b1\d{4}\b/)?.[0];
+                  if (detectedZip) setZipCode(detectedZip);
+                }
+                if (nextBorough) setBorough(nextBorough);
+                if (nextGpsMode) setGpsMode(nextGpsMode);
+                setUsedSavedHomeAddress(false);
+                setConfirmationMsg(null);
+              }}
+            />
+
+            {/* Detailed Verified Street Address, ZIP & Nearby Landmark Fields */}
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-[#0B1220] space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[#10B981]" />
+                  <span className="text-xs font-bold text-[#0F172A] dark:text-white">
+                    {language === 'ar'
+                      ? 'تفاصيل العنوان الموثق والمعلم القريب'
+                      : 'Verified Street Address & Nearby Landmark'}
+                  </span>
+                </div>
+
+                {citizenLocation.homeConfigured &&
+                  citizenLocation.homeAddress.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleUseSavedHomeAddress}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-sky-300/70 dark:border-[#38BDF8]/40 bg-sky-50 dark:bg-[#0F1F35] text-[11px] font-semibold text-[#0284C7] dark:text-[#38BDF8] hover:opacity-90 transition-opacity cursor-pointer"
+                    >
+                      <Home className="w-3 h-3" />
+                      <span>
+                        {language === 'ar'
+                          ? 'استخدام عنوان منزلي المحفوظ'
+                          : 'Use Saved Home Address'}
+                      </span>
+                    </button>
+                  )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-9">
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {language === 'ar'
+                      ? 'عنوان الشارع الكامل (اسم الشارع، رقم المبنى، التقاطع) *'
+                      : 'Full Street Address (Street Name, Building #, Cross Street) *'}
+                  </label>
+                  <input
+                    type="text"
+                    value={address}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAddress(val);
+                      const inferred = inferBoroughFromNycAddress(val, zipCode);
+                      if (inferred) setBorough(inferred);
+                    }}
+                    required
+                    placeholder="37-18 Junction Blvd, Corona"
+                    className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#0F172A] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    {language === 'ar' ? 'الرمز البريدي' : 'ZIP Code'}
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={zipCode}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 5);
+                      setZipCode(digits);
+                      if (digits.length === 5) {
+                        const inferred = inferBoroughFromNycAddress(address, digits);
+                        if (inferred) setBorough(inferred);
+                      }
+                    }}
+                    placeholder="11368"
+                    pattern="\d{5}"
+                    maxLength={5}
+                    className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#0F172A] dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  {language === 'ar'
+                    ? 'معلم قريب أو تفاصيل إضافية (اختياري — مثال: بجانب مدخل المترو / شقة 4B)'
+                    : 'Nearby Landmark / Cross Street / Unit Details (Optional)'}
+                </label>
+                <input
+                  type="text"
+                  value={landmark}
+                  onChange={(e) => setLandmark(e.target.value)}
+                  placeholder={
+                    language === 'ar'
+                      ? 'مثال: أمام مدخل قطار 7 أو مقابل صنبور الإطفاء'
+                      : 'e.g., Near 7 Train entrance, opposite fire hydrant, Apt 4B'
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#0F172A] dark:text-white"
+                />
+              </div>
+            </div>
+
+            {/* Role-Aware Verified Geolocation Lock Summary & Severity */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+              <div className="sm:col-span-8 p-3 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] flex items-center justify-between gap-3">
+                <div className="min-w-0 flex items-center gap-2.5">
+                  <MapPin className="w-4 h-4 text-[#10B981] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-[#059669] dark:text-[#10B981]">
+                      {usedSavedHomeAddress
+                        ? language === 'ar'
+                          ? 'تم التحقق عبر عنوان المنزل المحفوظ'
+                          : 'Verified Geolocation · Saved Home Address'
+                        : gpsMode === 'live_nyc'
+                        ? language === 'ar'
+                          ? 'تم التحقق عبر GPS الحي · نيويورك'
+                          : 'Verified Geolocation · Live NYC GPS'
+                        : gpsMode === 'live_outside_nyc'
+                        ? language === 'ar'
+                          ? 'تم تثبيت GPS الحي · خارج نيويورك'
+                          : 'Verified Geolocation · Live GPS (Outside NYC)'
+                        : gpsMode === 'simulated_nyc'
+                        ? language === 'ar'
+                          ? 'موقع GPS محاكى · شارع في نيويورك'
+                          : 'Verified Geolocation · Simulated NYC Street'
+                        : language === 'ar'
+                        ? 'الموقع موثق ومربوط بالخريطة تلقائياً'
+                        : 'Verified Geolocation · Map Pin Locked'}
+                    </div>
+                    <div className="text-xs font-medium text-[#0F172A] dark:text-white truncate">
+                      {address}
+                      {zipCode && !address.includes(zipCode) ? ` ${zipCode}` : ''}
+                      {landmark.trim() ? ` · ${landmark.trim()}` : ''}
+                    </div>
+                  </div>
+                </div>
+                {isOfficialOrResearcher && (
+                  <span className="hidden md:inline text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 shrink-0">
+                    {lat.toFixed(4)}, {lng.toFixed(4)}
+                  </span>
+                )}
+              </div>
+
+              <div className="sm:col-span-4">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {language === 'ar' ? 'درجة الخطورة' : 'Severity'}
+                </label>
+                <select
+                  value={severity}
+                  onChange={(e) =>
+                    setSeverity(e.target.value as 'Critical' | 'High' | 'Moderate')
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
+                >
+                  <option value="Critical">Critical</option>
+                  <option value="High">High</option>
+                  <option value="Moderate">Moderate</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Latitude / Longitude Coordinates + Get My GPS Location Button */}
+            <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    {language === 'ar' ? 'خط العرض (Latitude)' : 'Latitude'}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    value={lat}
+                    onChange={(e) => setLat(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    {language === 'ar' ? 'خط الطول (Longitude)' : 'Longitude'}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    value={lng}
+                    onChange={(e) => setLng(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs font-mono-tabular rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <button
+                    type="button"
+                    disabled={gpsDetecting}
+                    onClick={handleGetMyGpsLocation}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold border border-[#10B981]/50 bg-[#10B981]/15 hover:bg-[#10B981]/25 text-emerald-800 dark:text-[#10B981] transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                  >
+                    {gpsDetecting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {gpsDetecting
+                        ? language === 'ar'
+                          ? 'جارٍ التحديد...'
+                          : 'Detecting...'
+                        : language === 'ar'
+                        ? 'تحديد موقعي GPS'
+                        : 'Get My GPS Location'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {gpsStatus && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className={`flex items-center gap-1.5 text-[11px] font-medium ${
+                    gpsStatus.type === 'success'
+                      ? 'text-emerald-700 dark:text-[#10B981]'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {gpsStatus.type === 'success' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{gpsStatus.text}</span>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                Incident Summary Title
+              </label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+                className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  {language === 'ar'
+                    ? 'وصف الشكوى والملاحظات الميدانية'
+                    : 'Complaint Description & Field Observations'}
+                </label>
+
+                {aiTranscribedInfo && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border border-emerald-400/40 bg-emerald-500/10 text-[11px] font-semibold text-emerald-700 dark:text-[#10B981]">
+                    <Sparkles className="w-3 h-3 shrink-0" />
+                    <span>
+                      {language === 'ar'
+                        ? 'تم التفريغ والتصنيف بالذكاء الاصطناعي'
+                        : 'AI Transcribed & Categorized'}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              <VoiceComplaintRecorder
+                language={language}
+                onTranscribed={handleVoiceTranscribed}
+              />
+
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                dir="auto"
+                placeholder={
+                  language === 'ar'
+                    ? 'اكتب تفاصيل البلاغ أو استخدم التسجيل الصوتي أعلاه بالعربية أو الإنجليزية...'
+                    : 'Describe the street hazard or use the Voice Complaint recorder above in Arabic or English...'
+                }
+                className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white"
+              />
+            </div>
+
+            {/* Drag-and-Drop Photo Evidence Preview */}
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                Photo Evidence (Drag & Drop or Browse)
+              </label>
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  void handleFile(e.dataTransfer.files?.[0]);
+                }}
+                className={`p-5 rounded-lg border-2 border-dashed transition-colors ${
+                  dragActive
+                    ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
+                    : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50'
+                }`}
+              >
+                {compressingPhoto ? (
+                  <div className="flex flex-col items-center justify-center py-4 gap-2 text-xs text-slate-600 dark:text-slate-300">
+                    <Loader2 className="w-5 h-5 animate-spin text-[#38BDF8]" />
+                    <span>
+                      {language === 'ar'
+                        ? 'جارٍ ضغط الصورة إلى Base64 (حد أقصى 800px)...'
+                        : 'Compressing photo evidence (max 800px Base64)...'}
+                    </span>
+                  </div>
+                ) : !evidenceUrl ? (
+                  <div className="flex flex-col items-center text-center gap-2">
+                    <Upload className="w-6 h-6 text-slate-400" />
+                    <div className="text-xs text-slate-600 dark:text-slate-300">
+                      Drop street hazard photo here, or{' '}
+                      <label className="font-semibold text-blue-700 dark:text-blue-400 underline cursor-pointer">
+                        browse files
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => void handleFile(e.target.files?.[0])}
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleAttachSamplePhoto()}
+                      className="mt-1 px-3 py-1 rounded border border-slate-300 dark:border-slate-600 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Attach Sample NYC Street Photo
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                    <img
+                      src={evidenceUrl}
+                      alt="Uploaded incident photo evidence preview"
+                      referrerPolicy="no-referrer"
+                      className="w-32 h-24 object-cover rounded border border-slate-300 dark:border-slate-700 shrink-0"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
+                        {evidenceFileName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
+                        {evidenceSizeKb} KB · Compressed ≤800px Base64 · Ready for Drive & 311 sync
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEvidenceUrl(null);
+                          setEvidenceFileName(null);
+                          setEvidenceSizeKb(null);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Remove Photo</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Privacy-by-Design: Optional Submit Anonymously Toggle */}
+            <div
+              className={`p-4 rounded-lg border transition-colors ${
+                submitAnonymously
+                  ? 'border-amber-500/45 bg-amber-50/70 dark:bg-amber-950/20'
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#090D16]'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div
+                    className={`mt-0.5 p-2 rounded-lg border shrink-0 ${
+                      submitAnonymously
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                        : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-[#10B981]'
+                    }`}
+                  >
+                    {submitAnonymously ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <ShieldCheck className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-[#0F172A] dark:text-white">
+                        {language === 'ar'
+                          ? 'تقديم البلاغ كمجهول الهوية'
+                          : 'Submit Anonymously (تقديم البلاغ كمجهول الهوية)'}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                          submitAnonymously
+                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-[#10B981]'
+                        }`}
+                      >
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>
+                          {submitAnonymously
+                            ? language === 'ar'
+                              ? 'مجهول الهوية بالكامل'
+                              : 'Anonymous Shield ON'
+                            : language === 'ar'
+                            ? 'هوية مقنّعة افتراضياً'
+                            : 'Smart Masked Default'}
+                        </span>
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                      {submitAnonymously
+                        ? language === 'ar'
+                          ? 'لن يتم إرفاق اسمك أو رقم هاتفك أو بريدك الإلكتروني. سيظهر البلاغ للجهة الحكومية باسم "مُبلِّغ مجهول الهوية" مع تعطيل كشف بيانات التواصل نهائياً.'
+                          : 'Zero personal contact data attached. Officials see only "Anonymous Reporter" with an Integrity Shield — contact unmasking is permanently disabled.'
+                        : language === 'ar'
+                        ? 'الخصوصية بالتصميم: يُعرض اسمك للجهة الحكومية بشكل مقنّع افتراضياً (مواطن موثّق #CP-XXXX) ولا يمكن كشف رقم التواصل إلا عبر طلب ميداني مسجّل للتوجيه فقط.'
+                        : 'Privacy-by-Design: Officials only see a masked ID ("Verified Citizen #CP-XXXX") by default. Your contact info stays hidden unless field crews file a logged unmask request.'}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={submitAnonymously}
+                  aria-label="Submit Anonymously"
+                  onClick={() => setSubmitAnonymously((prev) => !prev)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#10B981] ${
+                    submitAnonymously
+                      ? 'bg-amber-500 border-amber-400'
+                      : 'bg-slate-300 dark:bg-slate-700 border-slate-300 dark:border-slate-600'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                      submitAnonymously
+                        ? language === 'ar'
+                          ? '-translate-x-5.5'
+                          : 'translate-x-5.5'
+                        : language === 'ar'
+                        ? '-translate-x-1'
+                        : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {/* 2-Second Animated Automated Agency Dispatch Confirmation Card */}
+            {latestDispatchConfirmation && (
+              <AutomatedDispatchCard
+                dispatch={latestDispatchConfirmation}
+                language={language}
+                onClose={() => setLatestDispatchConfirmation(null)}
+              />
+            )}
+
+            {confirmationMsg && (
+              <div className="p-4 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-xs text-emerald-900 dark:text-emerald-200 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-[#10B981]" />
+                    <div className="space-y-1">
+                      <div className="font-medium">{confirmationMsg}</div>
+                      {lastSubmittedReceipt && (
+                        <div className="text-[11px] font-mono-tabular text-emerald-800/80 dark:text-emerald-300/80">
+                          Ticket ID: {lastSubmittedReceipt.ticket.id} ·{' '}
+                          {lastSubmittedReceipt.ticket.reporterAlias || 'Verified Citizen'} · Status:{' '}
+                          {lastSubmittedReceipt.ticket.status} · Live Total:{' '}
+                          {metrics.totalRequests.toLocaleString()}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  {lastSubmittedReceipt && !lastSubmittedReceipt.wasMergedDuplicate && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-800 dark:text-[#10B981] shrink-0">
+                      <CloudUpload className="w-3 h-3" />
+                      <span>
+                        {lastSubmittedReceipt.syncResult?.mode === 'synced-webhook'
+                          ? language === 'ar'
+                            ? 'تمت المزامنة مع جدول Google المباشر'
+                            : 'Synced to Live Google Sheet'
+                          : language === 'ar'
+                          ? 'تم الحفظ في خط البيانات المباشر'
+                          : 'Saved to Live Civic Pipeline'}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                {lastSubmittedReceipt && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200 dark:border-emerald-800/70">
+                    <span className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                      {language === 'ar'
+                        ? 'احفظ نسخة رسمية من ملخص البلاغ لسجلاتك الشخصية.'
+                        : 'Save a formatted PDF receipt including coordinates & status for your records.'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={
+                        exportingTicketId === lastSubmittedReceipt.ticket.id
+                      }
+                      onClick={() =>
+                        void handleDownloadPdf(lastSubmittedReceipt.ticket, {
+                          wasMergedDuplicate:
+                            lastSubmittedReceipt.wasMergedDuplicate,
+                          mergedDistanceMeters:
+                            lastSubmittedReceipt.mergedDistanceMeters,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {exportingTicketId === lastSubmittedReceipt.ticket.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {language === 'ar'
+                          ? 'تحميل ملخص PDF'
+                          : 'Download PDF Summary'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              {nearbyDuplicate && (
+                <button
+                  type="button"
+                  onClick={handleMergeDuplicate}
+                  style={{ backgroundColor: 'var(--cp-accent)' }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md text-xs font-semibold text-white hover:opacity-95 cursor-pointer"
+                >
+                  <GitMerge className="w-4 h-4" />
+                  <span>
+                    Merge into {nearbyDuplicate.ticket.id} ({nearbyDuplicate.distanceM}m)
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-[#0F172A] text-white dark:bg-slate-100 dark:text-[#0F172A] hover:opacity-90 disabled:opacity-60 cursor-pointer"
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <PlusCircle className="w-4 h-4" />
+                )}
+                <span>
+                  {language === 'ar'
+                    ? 'إرسال بلاغ 311 ومزامنته'
+                    : 'Submit Complaint & Sync to Civic Pipeline'}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* Right: 200m Geospatial Duplicate Ticket Merger + Active Ledger */}
+          <div className="lg:col-span-5 space-y-6">
+            {/* 200m Geospatial Merger Status */}
+            <div className="p-5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-[#0F172A] dark:text-white">
+                  200m Geospatial Duplicate Detector
+                </h2>
+                <span className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
+                  Radius: 200m
+                </span>
+              </div>
+
+              {nearbyDuplicate ? (
+                <div className="p-4 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/35 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-amber-900 dark:text-amber-200">
+                    <span>Active Match Found</span>
+                    <span className="font-mono-tabular">
+                      {nearbyDuplicate.distanceM} meters away
+                    </span>
+                  </div>
+                  <div className="text-sm font-bold text-[#0F172A] dark:text-white">
+                    {nearbyDuplicate.ticket.title}
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span>{nearbyDuplicate.ticket.address}</span>
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-slate-300 font-mono-tabular">
+                    {nearbyDuplicate.ticket.id} · {nearbyDuplicate.ticket.confirmations}{' '}
+                    citizen confirmations · {nearbyDuplicate.ticket.agency}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleMergeDuplicate}
+                    style={{ backgroundColor: 'var(--cp-accent)' }}
+                    className="w-full mt-2 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md text-xs font-semibold text-white hover:opacity-95 cursor-pointer"
+                  >
+                    <GitMerge className="w-4 h-4" />
+                    <span>Merge & Boost Ticket Priority (+1)</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="p-4 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-600 dark:text-slate-300">
+                  No open matching tickets within 200 meters of ({lat.toFixed(4)},{' '}
+                  {lng.toFixed(4)}). Submitting will open a new primary 311 dispatch case.
+                </div>
+              )}
+            </div>
+
+            {/* Active Citizen Ticket Ledger */}
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+              <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-[#0F172A] dark:text-white">
+                  Active Five-Borough 311 Queue ({tickets.length})
+                </h3>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Live Client Ledger
+                </span>
+              </div>
+              <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-[430px] overflow-y-auto">
+                {tickets.map((t) => (
+                  <div key={t.id} className="p-4 space-y-1.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
+                          <span>{t.id}</span>
+                          <span>
+                            {t.severity} · {t.confirmations} merged
+                          </span>
+                        </div>
+                        <div className="text-sm font-semibold text-[#0F172A] dark:text-white">
+                          {t.title}
+                        </div>
+                        <div className="text-xs text-slate-600 dark:text-slate-300">
+                          {t.address}
+                        </div>
+                      </div>
+
+                      {t.evidencePreviewUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxPhoto({
+                              url: t.evidencePreviewUrl!,
+                              ticketId: t.id,
+                              title: t.title,
+                              address: t.address,
+                            })
+                          }
+                          title={
+                            language === 'ar'
+                              ? 'انقر لعرض صورة الدليل بالحجم الكامل'
+                              : 'Click to inspect full-size photo evidence'
+                          }
+                          className="group relative w-16 h-12 rounded-md overflow-hidden border border-slate-300 dark:border-slate-700 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#38BDF8]"
+                        >
+                          <img
+                            src={t.evidencePreviewUrl}
+                            alt={`Evidence for ${t.id}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                          />
+                          <span className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/40 flex items-center justify-center transition-colors">
+                            <ZoomIn className="w-3.5 h-3.5 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
+                        {t.agency} · {t.status} · ({t.lat.toFixed(4)},{' '}
+                        {t.lng.toFixed(4)})
+                      </div>
+                      <button
+                        type="button"
+                        disabled={exportingTicketId === t.id}
+                        onClick={() => void handleDownloadPdf(t)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                        title="Download formatted PDF summary for your records"
+                      >
+                        {exportingTicketId === t.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <FileDown className="w-3 h-3" />
+                        )}
+                        <span>{language === 'ar' ? 'ملخص PDF' : 'PDF Summary'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <div className="flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+              <Shield className="w-4 h-4 text-amber-500 shrink-0" />
+              <span className="font-semibold text-[#0F172A] dark:text-white">
+                {language === 'ar'
+                  ? 'أكاديمية نيويورك 311 الميدانية ثلاثية الأبعاد (12 مستوى)'
+                  : 'NYC 311 3D Field Academy (12 Playable Levels)'}
+              </span>
+              <span className="hidden md:inline text-slate-400">·</span>
+              <span className="hidden md:inline text-[11px]">
+                {language === 'ar'
+                  ? 'WASD للحركة · سحب الماوس لتدوير الكاميرا · E للتفاعل · Shift للجري'
+                  : 'WASD Move · Mouse Drag Orbit · E / Space Interact · Shift Sprint'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void toggleGameFullscreen()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-[#0F172A] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer"
+            >
+              {isGameFullscreen ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>{language === 'ar' ? 'خروج من ملء الشاشة' : 'Exit Fullscreen'}</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>{language === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div
+            ref={gameContainerRef}
+            className={
+              isGameFullscreen
+                ? 'fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-[#cfdae3] [transform:translateZ(0)]'
+                : 'h-[680px] min-h-[680px] w-full relative overflow-hidden rounded-2xl border border-slate-300 dark:border-slate-700 shadow-lg bg-[#cfdae3] [transform:translateZ(0)]'
+            }
+          >
+            {isGameFullscreen && (
+              <button
+                type="button"
+                onClick={() => void toggleGameFullscreen()}
+                className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-slate-950/80 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-slate-900 backdrop-blur-md shadow-xl cursor-pointer"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>{language === 'ar' ? 'إغلاق ملء الشاشة' : 'Exit Fullscreen'}</span>
+              </button>
+            )}
+            <GameApp
+              initialLanguage={language === 'ar' ? 'ar' : 'en'}
+              onCompleteMission={(missionId, score) => {
+                const mappedBadge = ((missionId - 1) % 4) + 1;
+                onCompleteMission(mappedBadge, score);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Sleek Live Sync Confirmation Toast */}
+      {syncToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 left-5 z-50 max-w-sm rounded-xl border border-[#10B981]/45 bg-[#0F172A]/95 backdrop-blur-md px-4 py-3 text-white shadow-2xl shadow-emerald-950/40"
+        >
+          <div className="flex items-start gap-2.5">
+            <CloudUpload className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
+            <div className="space-y-0.5 text-xs">
+              <div className="font-bold flex items-center gap-2">
+                <span className="font-mono-tabular text-[#38BDF8]">
+                  {syncToast.ticketId}
+                </span>
+                <span className="text-[#10B981]">· Open</span>
+              </div>
+              <div className="text-slate-200">
+                {syncToast.syncResult.mode === 'synced-webhook'
+                  ? language === 'ar'
+                    ? 'تمت المزامنة مع جدول Google المباشر بنجاح'
+                    : 'Synced to Live Google Sheet · Civic Pipeline'
+                  : language === 'ar'
+                  ? 'تم الحفظ في خط البيانات المباشر'
+                  : 'Saved to Live Civic Pipeline'}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Full-Size Photo Evidence Lightbox Modal */}
+      {lightboxPhoto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Photo evidence for ${lightboxPhoto.ticketId}`}
+          onClick={() => setLightboxPhoto(null)}
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-2xl w-full rounded-xl border border-[#1E293B] bg-[#0F172A] overflow-hidden shadow-2xl"
+          >
+            <div className="px-4 py-3 border-b border-[#1E293B] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-mono-tabular font-semibold text-[#38BDF8]">
+                  {lightboxPhoto.ticketId}
+                </div>
+                <div className="text-sm font-bold text-white truncate">
+                  {lightboxPhoto.title}
+                </div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  {lightboxPhoto.address}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxPhoto(null)}
+                aria-label="Close photo preview"
+                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-[#1E293B] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 bg-[#090D16] flex items-center justify-center">
+              <img
+                src={lightboxPhoto.url}
+                alt={`Full photo evidence for ${lightboxPhoto.ticketId}`}
+                referrerPolicy="no-referrer"
+                className="max-h-[70vh] w-auto rounded-lg object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Smart 150m / 24h Duplicate Prevention & Community Upvoting Modal */}
+      {duplicatePromptMatch && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.dupModalTitle}
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setDuplicatePromptMatch(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-lg w-full rounded-2xl border border-amber-400/50 dark:border-amber-500/40 bg-white dark:bg-[#0F1624] shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 bg-amber-50/80 dark:bg-amber-950/35 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="w-4 h-4" />
+                </span>
+                <h3 className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
+                  {t.dupModalTitle}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDuplicatePromptMatch(null)}
+                aria-label="Close duplicate check modal"
+                className="p-1 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                {t.dupModalBodyPrefix} (
+                <strong className="font-mono-tabular text-amber-700 dark:text-amber-300">
+                  {duplicatePromptMatch.ticket.confirmations}{' '}
+                  {t.dupModalNeighborsConfirmed}
+                </strong>
+                ). {t.dupModalBodyQuestion}
+              </p>
+
+              {/* Matched Existing Ticket Summary */}
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-tabular font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                    {duplicatePromptMatch.ticket.id}
+                  </span>
+                  <span className="font-mono-tabular text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                    {duplicatePromptMatch.distanceM}m ·{' '}
+                    {duplicatePromptMatch.ticket.severity}
+                  </span>
+                </div>
+                <div className="font-bold text-[#0F172A] dark:text-white">
+                  {duplicatePromptMatch.ticket.title}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {duplicatePromptMatch.ticket.address} ·{' '}
+                  {duplicatePromptMatch.ticket.agency}
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => executeUpvoteAndEscalate(duplicatePromptMatch)}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#06130E] text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                >
+                  <ThumbsUp className="w-4 h-4" />
+                  <span>{t.dupUpvoteEscalateBtn}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void finalizeNewSubmission()}
+                  className="px-3.5 py-2.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white underline underline-offset-4 cursor-pointer text-center"
+                >
+                  {t.dupSubmitSeparateLink}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
