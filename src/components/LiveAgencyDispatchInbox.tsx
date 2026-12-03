@@ -5,15 +5,17 @@ import {
   Inbox,
   MapPin,
   Radio,
-  ShieldAlert,
   X,
   Building2,
   TrendingUp,
+  AlertTriangle,
+  Truck,
 } from 'lucide-react';
 import { Language } from '../types';
 import { useCityData } from '../context/CityDataContext';
 import { TRANSLATIONS } from '../i18n';
 import { BOROUGH_DATA } from '../data/nycData';
+import { computeTicketSla } from '../utils/slaUtils';
 
 interface LiveAgencyDispatchInboxProps {
   open: boolean;
@@ -28,7 +30,13 @@ export const LiveAgencyDispatchInbox: React.FC<LiveAgencyDispatchInboxProps> = (
 }) => {
   const t = TRANSLATIONS[language];
   const isAr = language === 'ar';
-  const { dispatchInbox, unreadDispatchCount, acknowledgeDispatch } = useCityData();
+  const {
+    tickets,
+    dispatchInbox,
+    unreadDispatchCount,
+    acknowledgeDispatch,
+    updateTicketStatus,
+  } = useCityData();
 
   if (!open) return null;
 
@@ -97,24 +105,27 @@ export const LiveAgencyDispatchInbox: React.FC<LiveAgencyDispatchInboxProps> = (
                   ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70'
                   : 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800/70';
 
+              const linkedTicket = tickets.find((tk) => tk.id === msg.ticketId);
+              const sla = linkedTicket ? computeTicketSla(linkedTicket) : null;
+              const slaClass =
+                sla?.status === 'breached'
+                  ? 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'
+                  : sla?.status === 'at_risk'
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-[#10B981]';
+
               return (
                 <article
                   key={msg.id}
                   className={`rounded-xl border p-4 space-y-3 transition-all ${
                     isUnread
                       ? 'border-[#38BDF8]/60 dark:border-[#38BDF8]/45 bg-sky-50/40 dark:bg-[#101C30] shadow-sm'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624]/80 opacity-85'
+                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624]/80 opacity-90'
                   }`}
                 >
                   {/* Top Meta Row */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 flex-wrap">
-                      {isUnread && (
-                        <span
-                          aria-hidden="true"
-                          className="w-2 h-2 rounded-full bg-[#38BDF8] shadow-[0_0_8px_#38BDF8]"
-                        />
-                      )}
                       <span className="font-mono-tabular text-xs font-bold text-[#0284C7] dark:text-[#38BDF8]">
                         {msg.dispatchCode}
                       </span>
@@ -123,6 +134,24 @@ export const LiveAgencyDispatchInbox: React.FC<LiveAgencyDispatchInboxProps> = (
                       >
                         {msg.severity}
                       </span>
+                      {sla && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold ${slaClass}`}
+                        >
+                          {sla.status === 'breached' ? (
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                          ) : sla.status === 'resolved' ? (
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <Clock className="w-3 h-3 shrink-0" />
+                          )}
+                          <span>{isAr ? sla.statusLabelAr : sla.statusLabelEn}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-tabular">
+                            {isAr ? sla.countdownLabelAr : sla.countdownLabelEn}
+                          </span>
+                        </span>
+                      )}
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                         {msg.actionType === 'community_escalation' ? (
                           <TrendingUp className="w-3 h-3 text-amber-500" />
@@ -174,11 +203,18 @@ export const LiveAgencyDispatchInbox: React.FC<LiveAgencyDispatchInboxProps> = (
                     {isUnread ? (
                       <button
                         type="button"
-                        onClick={() => acknowledgeDispatch(msg.id)}
+                        onClick={() => {
+                          acknowledgeDispatch(msg.id);
+                          updateTicketStatus(msg.ticketId, 'Dispatched');
+                        }}
                         className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#06130E] text-xs font-bold transition-colors cursor-pointer"
                       >
-                        <ShieldAlert className="w-3.5 h-3.5" />
-                        <span>{t.inboxMarkDispatchedBtn}</span>
+                        <Truck className="w-3.5 h-3.5" />
+                        <span>
+                          {isAr
+                            ? 'توجيه الفريق الميداني (Assign Field Crew)'
+                            : 'Assign Field Crew & Mark Dispatched'}
+                        </span>
                       </button>
                     ) : (
                       <div className="w-full flex items-center justify-between text-xs text-[#059669] dark:text-[#10B981] font-semibold">

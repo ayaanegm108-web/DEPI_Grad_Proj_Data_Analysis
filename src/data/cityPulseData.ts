@@ -123,74 +123,87 @@ export interface SheetSyncResult {
   timestamp: string;
 }
 
-// Calibrated to refreshed City Pulse Power BI warehouse (1,230,119 validated records)
+// Synchronized with live City Pulse Power BI warehouse (928,384 Verified Records)
 export const CORE_POWERBI_METRICS: CoreDatasetMetrics = {
-  totalRequests: 1230119,
-  resolutionRatePct: 94.8,
-  avgWaitTimeHrs: 171.08,
-  closedRequests: 1166153,
-  activeOpenRequests: 63966,
+  totalRequests: 928384,
+  resolutionRatePct: 96.2,
+  avgWaitTimeHrs: 178.75,
+  closedRequests: 893105,
+  activeOpenRequests: 35279,
 };
 
-// Five-borough breakdown calibrated to sum strictly to 1,230,119 total requests & 63,966 open
+// Five-borough breakdown synchronized with Power BI Overview page
 export const BOROUGH_POWERBI_BASELINE: Record<BoroughId, BoroughBaselineStat> = {
   brooklyn: {
     id: 'brooklyn',
     name: 'Brooklyn',
     nameAr: 'بروكلين',
     code: 'BK',
-    totalRequests: 370812,
-    resolutionRatePct: 94.6,
+    totalRequests: 232530,
+    resolutionRatePct: 96.5,
     avgWaitTimeHrs: 174.2,
-    openTickets: 20024,
+    openTickets: 8139,
   },
   queens: {
     id: 'queens',
     name: 'Queens',
     nameAr: 'كوينز',
     code: 'QN',
-    totalRequests: 308094,
-    resolutionRatePct: 94.3,
+    totalRequests: 218290,
+    resolutionRatePct: 96.1,
     avgWaitTimeHrs: 181.5,
-    openTickets: 17561,
+    openTickets: 8513,
   },
   manhattan: {
     id: 'manhattan',
     name: 'Manhattan',
     nameAr: 'مانهاتن',
     code: 'MN',
-    totalRequests: 247864,
-    resolutionRatePct: 95.6,
+    totalRequests: 187870,
+    resolutionRatePct: 96.8,
     avgWaitTimeHrs: 149.8,
-    openTickets: 10906,
+    openTickets: 6012,
   },
   bronx: {
     id: 'bronx',
     name: 'The Bronx',
     nameAr: 'برونكس',
     code: 'BX',
-    totalRequests: 233252,
-    resolutionRatePct: 94.7,
-    avgWaitTimeHrs: 179.4,
-    openTickets: 12362,
+    totalRequests: 176040,
+    resolutionRatePct: 95.4,
+    avgWaitTimeHrs: 189.4,
+    openTickets: 8098,
   },
   staten_island: {
     id: 'staten_island',
     name: 'Staten Island',
     nameAr: 'جزيرة ستاتن',
     code: 'SI',
-    totalRequests: 70097,
-    resolutionRatePct: 95.4,
+    totalRequests: 52980,
+    resolutionRatePct: 97.1,
     avgWaitTimeHrs: 161.2,
-    openTickets: 3113,
+    openTickets: 1536,
   },
 };
 
 // Per-category baseline distribution & SLA metrics across all 11 NYC 311 categories
 export const CATEGORY_POWERBI_METRICS: Record<IncidentCategory, CategoryBaselineStat> = {
+  housing_heat: {
+    category: 'housing_heat',
+    shareOfTotal: 0.158,
+    resolutionRatePct: 94.8,
+    avgWaitTimeHrs: 214.5,
+    boroughWeights: {
+      brooklyn: 0.28,
+      queens: 0.17,
+      manhattan: 0.21,
+      bronx: 0.32,
+      staten_island: 0.02,
+    },
+  },
   illegal_parking: {
     category: 'illegal_parking',
-    shareOfTotal: 0.217,
+    shareOfTotal: 0.148,
     resolutionRatePct: 97.4,
     avgWaitTimeHrs: 18.6,
     boroughWeights: {
@@ -199,19 +212,6 @@ export const CATEGORY_POWERBI_METRICS: Record<IncidentCategory, CategoryBaseline
       manhattan: 0.16,
       bronx: 0.15,
       staten_island: 0.06,
-    },
-  },
-  housing_heat: {
-    category: 'housing_heat',
-    shareOfTotal: 0.179,
-    resolutionRatePct: 92.1,
-    avgWaitTimeHrs: 214.5,
-    boroughWeights: {
-      brooklyn: 0.28,
-      queens: 0.17,
-      manhattan: 0.21,
-      bronx: 0.32,
-      staten_island: 0.02,
     },
   },
   noise_complaint: {
@@ -230,7 +230,7 @@ export const CATEGORY_POWERBI_METRICS: Record<IncidentCategory, CategoryBaseline
   street_infrastructure: {
     category: 'street_infrastructure',
     shareOfTotal: 0.128,
-    resolutionRatePct: 91.6,
+    resolutionRatePct: 93.6,
     avgWaitTimeHrs: 246.4,
     boroughWeights: {
       brooklyn: 0.29,
@@ -243,7 +243,7 @@ export const CATEGORY_POWERBI_METRICS: Record<IncidentCategory, CategoryBaseline
   sanitation: {
     category: 'sanitation',
     shareOfTotal: 0.104,
-    resolutionRatePct: 93.4,
+    resolutionRatePct: 95.4,
     avgWaitTimeHrs: 138.7,
     boroughWeights: {
       brooklyn: 0.33,
@@ -256,7 +256,7 @@ export const CATEGORY_POWERBI_METRICS: Record<IncidentCategory, CategoryBaseline
   park_hazards: {
     category: 'park_hazards',
     shareOfTotal: 0.048,
-    resolutionRatePct: 90.8,
+    resolutionRatePct: 92.8,
     avgWaitTimeHrs: 288.2,
     boroughWeights: {
       brooklyn: 0.27,
@@ -335,24 +335,24 @@ export const CATEGORY_POWERBI_METRICS: Record<IncidentCategory, CategoryBaseline
 
 export const TOP_ISSUE_CATEGORIES: TopIssueCategoryStat[] = [
   {
-    id: 'illegal-parking',
-    complaintType: 'Illegal Parking',
-    complaintTypeAr: 'الوقوف المخالف',
-    serviceSector: 'Roads & Traffic',
-    serviceSectorAr: 'الطرق والمرور',
-    categoryKey: 'illegal_parking',
-    count: 191240,
-    shortCount: '191.2K',
-  },
-  {
     id: 'heat-hot-water',
     complaintType: 'Heat/Hot Water',
     complaintTypeAr: 'التدفئة والمياه الساخنة',
     serviceSector: 'Housing & Buildings',
     serviceSectorAr: 'الإسكان والمباني',
     categoryKey: 'housing_heat',
-    count: 165180,
-    shortCount: '165.2K',
+    count: 147000,
+    shortCount: '147K',
+  },
+  {
+    id: 'illegal-parking',
+    complaintType: 'Illegal Parking',
+    complaintTypeAr: 'الوقوف المخالف',
+    serviceSector: 'Roads & Traffic',
+    serviceSectorAr: 'الطرق والمرور',
+    categoryKey: 'illegal_parking',
+    count: 137000,
+    shortCount: '137K',
   },
   {
     id: 'noise-residential',
@@ -361,28 +361,8 @@ export const TOP_ISSUE_CATEGORIES: TopIssueCategoryStat[] = [
     serviceSector: 'Public Health & Environment',
     serviceSectorAr: 'الصحة العامة والبيئة',
     categoryKey: 'noise_complaint',
-    count: 119420,
-    shortCount: '119.4K',
-  },
-  {
-    id: 'blocked-driveway',
-    complaintType: 'Blocked Driveway',
-    complaintTypeAr: 'إغلاق ممر السيارات',
-    serviceSector: 'Roads & Traffic',
-    serviceSectorAr: 'الطرق والمرور',
-    categoryKey: 'illegal_parking',
-    count: 75690,
-    shortCount: '75.7K',
-  },
-  {
-    id: 'noise-street-sidewalk',
-    complaintType: 'Noise - Street/Sidewalk',
-    complaintTypeAr: 'ضوضاء الشوارع والأرصفة',
-    serviceSector: 'Public Health & Environment',
-    serviceSectorAr: 'الصحة العامة والبيئة',
-    categoryKey: 'noise_complaint',
-    count: 47810,
-    shortCount: '47.8K',
+    count: 44000,
+    shortCount: '44K',
   },
   {
     id: 'snow-or-ice',
@@ -391,8 +371,18 @@ export const TOP_ISSUE_CATEGORIES: TopIssueCategoryStat[] = [
     serviceSector: 'Roads & Traffic',
     serviceSectorAr: 'الطرق والمرور',
     categoryKey: 'street_infrastructure',
-    count: 43760,
-    shortCount: '43.8K',
+    count: 35000,
+    shortCount: '35K',
+  },
+  {
+    id: 'blocked-driveway',
+    complaintType: 'Blocked Driveway',
+    complaintTypeAr: 'إغلاق ممر السيارات',
+    serviceSector: 'Roads & Traffic',
+    serviceSectorAr: 'الطرق والمرور',
+    categoryKey: 'illegal_parking',
+    count: 31200,
+    shortCount: '31.2K',
   },
   {
     id: 'unsanitary-condition',
@@ -401,18 +391,25 @@ export const TOP_ISSUE_CATEGORIES: TopIssueCategoryStat[] = [
     serviceSector: 'Public Health & Environment',
     serviceSectorAr: 'الصحة العامة والبيئة',
     categoryKey: 'sanitation',
-    count: 39840,
-    shortCount: '39.8K',
+    count: 28400,
+    shortCount: '28.4K',
+  },
+  {
+    id: 'noise-street-sidewalk',
+    complaintType: 'Noise - Street/Sidewalk',
+    complaintTypeAr: 'ضوضاء الشوارع والأرصفة',
+    serviceSector: 'Public Health & Environment',
+    serviceSectorAr: 'الصحة العامة والبيئة',
+    categoryKey: 'noise_complaint',
+    count: 24900,
+    shortCount: '24.9K',
   },
 ];
 
 export const TICKET_STATUS_BASELINE: TicketStatusStat[] = [
-  { status: 'Closed', statusAr: 'مغلق', percentage: 94.8, count: 1166153 },
-  { status: 'In Progress', statusAr: 'قيد التنفيذ', percentage: 2.39, count: 29400 },
-  { status: 'Open', statusAr: 'مفتوح', percentage: 1.35, count: 16607 },
-  { status: 'Assigned', statusAr: 'تم التعيين', percentage: 0.78, count: 9595 },
-  { status: 'Pending', statusAr: 'قيد الانتظار', percentage: 0.42, count: 5166 },
-  { status: 'Started', statusAr: 'بدأ العمل', percentage: 0.26, count: 3198 },
+  { status: 'Closed', statusAr: 'مغلق', percentage: 94.69, count: 879087 },
+  { status: 'Open', statusAr: 'مفتوح', percentage: 3.8, count: 35279 },
+  { status: 'In Progress', statusAr: 'قيد التنفيذ', percentage: 1.51, count: 14018 },
 ];
 
 export const DEFAULT_POWERBI_SYNC_TEMPLATE: PowerBiStatsOverridePayload = {
@@ -494,6 +491,12 @@ export const COMPLAINT_TYPE_CATALOG: Array<{
   category: IncidentCategory;
 }> = [
   {
+    complaintType: 'Heat/Hot Water',
+    complaintTypeAr: 'التدفئة والمياه الساخنة',
+    serviceSector: 'Housing & Buildings',
+    category: 'housing_heat',
+  },
+  {
     complaintType: 'Illegal Parking',
     complaintTypeAr: 'الوقوف المخالف',
     serviceSector: 'Roads & Traffic',
@@ -504,12 +507,6 @@ export const COMPLAINT_TYPE_CATALOG: Array<{
     complaintTypeAr: 'إغلاق ممر السيارات',
     serviceSector: 'Roads & Traffic',
     category: 'illegal_parking',
-  },
-  {
-    complaintType: 'Heat/Hot Water',
-    complaintTypeAr: 'التدفئة والمياه الساخنة',
-    serviceSector: 'Housing & Buildings',
-    category: 'housing_heat',
   },
   {
     complaintType: 'Noise - Residential',
@@ -633,25 +630,13 @@ export function normalizeBoroughToEnglish(borough: BoroughId | string): string {
   const raw = String(borough || '').trim();
   const lower = raw.toLowerCase();
 
-  if (
-    lower === 'manhattan' ||
-    lower === 'mn' ||
-    raw.includes('مانهاتن')
-  ) {
+  if (lower === 'manhattan' || lower === 'mn' || raw.includes('مانهاتن')) {
     return 'Manhattan';
   }
-  if (
-    lower === 'brooklyn' ||
-    lower === 'bk' ||
-    raw.includes('بروكلين')
-  ) {
+  if (lower === 'brooklyn' || lower === 'bk' || raw.includes('بروكلين')) {
     return 'Brooklyn';
   }
-  if (
-    lower === 'queens' ||
-    lower === 'qn' ||
-    raw.includes('كوينز')
-  ) {
+  if (lower === 'queens' || lower === 'qn' || raw.includes('كوينز')) {
     return 'Queens';
   }
   if (

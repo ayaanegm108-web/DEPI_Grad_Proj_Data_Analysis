@@ -110,17 +110,17 @@ const ROLE_CARDS: Array<{
     title: 'Data Researcher / Analyst',
     titleAr: 'باحث ومحلل بيانات',
     description:
-      'Inspect the 1,230,119-record NYC 311 schema, export clean CSV datasets, embed live Power BI reports, and query AI Copilot insights.',
+      'Inspect the 928,384 Verified Records NYC 311 schema, export clean CSV datasets, explore longitudinal trends, and query AI Copilot insights.',
     descriptionAr:
-      'استكشف مخطط 1,230,119 سجل 311، وصدّر بيانات CSV النظيفة، وادمج تقارير Power BI وحلّلها عبر المساعد الذكي.',
+      'استكشف مخطط 928,384 سجل موثق — أكثر من 900 ألف بلاغ، وصدّر بيانات CSV النظيفة، وحلّلها عبر المساعد الذكي.',
     targetPage: 'analytics',
     cta: 'Enter as Researcher',
     ctaAr: 'الدخول كباحث بيانات',
     accentHex: '#10B981',
     highlights: [
-      '1,230,119-Record NYC 311 Schema Explorer',
+      '928,384 Verified Records NYC 311 Schema Explorer',
       'One-Click Borough & Incident CSV Exports',
-      'Embedded Power BI & AI Copilot Insights',
+      'Longitudinal Trends & AI Copilot Insights',
     ],
     highlightsAr: [
       'مستكشف مخطط بيانات NYC 311 الكامل',
@@ -496,8 +496,8 @@ export const HomePage: React.FC<HomePageProps> = ({
 
             <p className="text-xs font-mono-tabular font-semibold tracking-wider uppercase text-[#10B981]">
               {isAr
-                ? `تحليل ${metrics.totalRequests.toLocaleString()} سجل من بيانات نيويورك 311`
-                : `${metrics.totalRequests.toLocaleString()} NYC 311 RECORDS ANALYZED`}
+                ? `${metrics.totalRequests.toLocaleString()} سجل موثق — أكثر من 900 ألف بلاغ`
+                : `${metrics.totalRequests.toLocaleString()} VERIFIED RECORDS · NYC 311`}
             </p>
 
             <h1

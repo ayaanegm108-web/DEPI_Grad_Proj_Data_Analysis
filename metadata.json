@@ -1,7 +1,11 @@
 {
   "name": "City Pulse — NYC 311 Civic Intelligence & Public Safety Platform",
   "description": "Client-side NYC 311 civic intelligence platform featuring a 5-borough street simulator, 200m geospatial duplicate ticket merger, 3D Three.js public safety academy, Power BI analytics hub, and n8n copilot.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]

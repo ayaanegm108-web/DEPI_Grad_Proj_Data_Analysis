@@ -8,7 +8,7 @@ import {
 } from '../types';
 
 export const NYC_311_DATASET_STATS = {
-  filteredRecords: 1230119,
+  filteredRecords: 928384,
   totalRawRequests: '22.8M',
   yearSpan: '2020–2026',
   agencies: ['NYPD', 'DSNY', 'DOT', 'HPD', 'DPR', 'TLC', 'FDNY', 'DEP'] as const,
@@ -17,10 +17,10 @@ export const NYC_311_DATASET_STATS = {
 export const NYC_2026_KPIS = [
   {
     id: 'requests',
-    label: 'Cleaned 311 Intelligence Corpus',
-    labelAr: 'سجلات 311 المنقحة (2020–2026)',
-    value: '1,230,119',
-    delta: 'Curated from 22.8M NYC requests',
+    label: 'Verified 311 Intelligence Corpus',
+    labelAr: '928,384 سجل موثق — أكثر من 900 ألف بلاغ',
+    value: '928,384',
+    delta: 'Verified from 22.8M NYC requests',
     context: 'NYPD · DSNY · DOT · HPD · DPR · TLC · FDNY · DEP',
   },
   {
@@ -181,9 +181,9 @@ export const PERSONA_PROFILES: Record<
     titleAr: 'محلل مجلس الحي المحلي',
     department: 'District Service Cabinet',
     priorityBrief:
-      'Audit 1,230,119 validated 2020–2026 records across NYPD, DSNY, DOT, HPD, DPR, TLC, FDNY, and DEP to flag repeat residential clusters for proactive intervention.',
+      'Audit 928,384 Verified Records (2020–2026) across NYPD, DSNY, DOT, HPD, DPR, TLC, FDNY, and DEP to flag repeat residential clusters for proactive intervention.',
     priorityBriefAr:
-      'تدقيق 1,230,119 سجلاً معتمداً (2020–2026) عبر 8 هيئات بلدية لرصد التجمعات المتكررة والتدخل الوقائي.',
+      'تدقيق 928,384 سجل موثق — أكثر من 900 ألف بلاغ (2020–2026) عبر 8 هيئات بلدية لرصد التجمعات المتكررة والتدخل الوقائي.',
     recommendedFocus: 'District SLA Audits & Vulnerable Tracts',
     kpiHighlight: '88.4% Duplicate Reduction',
   },
@@ -626,7 +626,7 @@ export const PIPELINE_STEPS = [
     title: 'Geographic Equity Scoring',
     titleAr: 'احتساب مؤشر العدالة الجغرافية',
     detail:
-      'Each ticket inherits neighborhood vulnerability weights, language-access needs, and historical SLA lag across 1,230,119 cleaned records from 22.8M requests (2020–2026).',
+      'Each ticket inherits neighborhood vulnerability weights, language-access needs, and historical SLA lag across 928,384 Verified Records from 22.8M requests (2020–2026).',
   },
   {
     step: '03',
@@ -651,7 +651,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'What NYC 311 data grounds the Gemini AI Civic Copilot?',
-    a: 'The bilingual (English/Arabic) Gemini 4 Hydrogen copilot is grounded on 1,230,119 cleaned, validated records from 22.8 million total NYC 311 requests spanning 2020–2026 across NYPD, DSNY, DOT, HPD, DPR, TLC, FDNY, and DEP—augmented with live Google Maps Grounding for real NYC places and landmarks.',
+    a: 'The bilingual (English/Arabic) Gemini 4 Hydrogen copilot is grounded on 928,384 Verified Records from 22.8 million total NYC 311 requests spanning 2020–2026 across NYPD, DSNY, DOT, HPD, DPR, TLC, FDNY, and DEP—augmented with live Google Maps Grounding for real NYC places and landmarks.',
   },
   {
     q: 'What is the Geographic Equity Index?',

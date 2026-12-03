@@ -254,6 +254,8 @@ export interface CityNotificationItem {
   distanceM?: number;
   dispatchCode?: string;
   agency?: string;
+  confirmations?: number;
+  actionType?: DispatchInboxMessage['actionType'];
   ticket?: CivicTicket;
   read: boolean;
 }
@@ -335,13 +337,42 @@ function loadStoredCitizenLocation(): CitizenLocationProfile {
   }
 }
 
+function isGibberishOrTestRecord(
+  title?: string,
+  description?: string,
+  address?: string
+): boolean {
+  const combined = `${title || ''} ${description || ''} ${address || ''}`.trim();
+  if (!combined) return true;
+  if (
+    /sparku{2,}/i.test(combined) ||
+    /حريق\s*ضخم\s*بالهرم/i.test(combined) ||
+    /بالهرم/.test(combined) ||
+    /(.)\1{5,}/.test(combined)
+  ) {
+    return true;
+  }
+  const cleanTitle = (title || '').trim();
+  if (/^(test|asdf|qwerty|testing|aaa+|xxx+|12345+)$/i.test(cleanTitle)) {
+    return true;
+  }
+  return false;
+}
+
 function loadStoredDispatchInbox(): DispatchInboxMessage[] {
   try {
     const raw = localStorage.getItem(DISPATCH_INBOX_STORAGE_KEY);
     if (!raw) return INITIAL_DISPATCH_INBOX;
     const parsed = JSON.parse(raw) as DispatchInboxMessage[];
     if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_DISPATCH_INBOX;
-    return parsed;
+    const seenTickets = new Set<string>();
+    const cleaned = parsed.filter((msg) => {
+      if (isGibberishOrTestRecord(msg.title, undefined, msg.address)) return false;
+      if (seenTickets.has(msg.ticketId)) return false;
+      seenTickets.add(msg.ticketId);
+      return true;
+    });
+    return cleaned.length > 0 ? cleaned : INITIAL_DISPATCH_INBOX;
   } catch {
     return INITIAL_DISPATCH_INBOX;
   }
@@ -364,7 +395,11 @@ function loadStoredTickets(): CivicTicket[] {
     if (!Array.isArray(parsed) || parsed.length === 0) {
       return ensureCoronaWireHazard(INITIAL_TICKETS).map(hydrateTicketPrivacy);
     }
-    return ensureCoronaWireHazard(parsed).map(hydrateTicketPrivacy);
+    const cleaned = parsed.filter(
+      (tk) => !isGibberishOrTestRecord(tk.title, tk.description, tk.address)
+    );
+    const base = cleaned.length > 0 ? cleaned : INITIAL_TICKETS;
+    return ensureCoronaWireHazard(base).map(hydrateTicketPrivacy);
   } catch {
     return ensureCoronaWireHazard(INITIAL_TICKETS).map(hydrateTicketPrivacy);
   }
@@ -433,6 +468,10 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
         payload?: PowerBiStatsOverridePayload | null;
         syncedAt?: string | null;
       };
+      // Drop legacy 1,230,119 cached baseline so unified 928,384 Verified Records applies cleanly
+      if (parsed.payload?.totalRequests === 1230119) {
+        return { payload: null, syncedAt: null };
+      }
       return {
         payload: parsed.payload ?? null,
         syncedAt: parsed.syncedAt ?? null,
@@ -762,8 +801,12 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
       });
     }
 
-    for (const msg of dispatchInbox.slice(0, 6)) {
-      const id = `notif-dispatch-${msg.id}`;
+    const seenTicketIds = new Set<string>();
+    for (const msg of dispatchInbox) {
+      if (seenTicketIds.has(msg.ticketId)) continue;
+      seenTicketIds.add(msg.ticketId);
+      const matchingTicket = tickets.find((tk) => tk.id === msg.ticketId);
+      const id = `notif-dispatch-${msg.ticketId}`;
       items.push({
         id,
         kind: 'dispatch_confirmation',
@@ -773,12 +816,18 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
         timestamp: msg.timestamp,
         dispatchCode: msg.dispatchCode,
         agency: msg.agency,
+        confirmations: Math.max(
+          msg.confirmations ?? 1,
+          matchingTicket?.confirmations ?? 1
+        ),
+        actionType: msg.actionType,
         read: readSet.has(id),
       });
+      if (seenTicketIds.size >= 6) break;
     }
 
     return items;
-  }, [activeProximityHazard, dispatchInbox, readNotificationIds]);
+  }, [activeProximityHazard, dispatchInbox, tickets, readNotificationIds]);
 
   const unreadNotificationCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -1433,28 +1482,47 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
         minute: '2-digit',
       });
       const prediction = predictHistoricalResolution(target.category, target.borough);
+      const existingForTicket = dispatchInbox.find((m) => m.ticketId === target.id);
       const existingDispatchCodes = new Set(dispatchInbox.map((m) => m.dispatchCode));
-      const dispatchMessage: DispatchInboxMessage = {
-        id: `disp-esc-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
-        dispatchCode: generateDispatchCode(existingDispatchCodes),
-        ticketId: target.id,
-        title: target.title,
-        category: target.category,
-        borough: target.borough,
-        address: target.address,
-        lat: target.lat,
-        lng: target.lng,
-        severity: nextSeverity,
-        agency: prediction.agencyShort,
-        agencyFull: prediction.agencyFull,
-        predictedEtaHours: prediction.etaHours,
-        actionType: 'community_escalation',
-        confirmations: nextConfirmations,
-        timestamp: createdDisplay,
-        status: 'unread',
-      };
+      const dispatchMessage: DispatchInboxMessage = existingForTicket
+        ? {
+            ...existingForTicket,
+            severity: nextSeverity,
+            actionType: 'community_escalation',
+            confirmations: nextConfirmations,
+            timestamp: createdDisplay,
+            status: 'unread',
+          }
+        : {
+            id: `disp-esc-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+            dispatchCode: generateDispatchCode(existingDispatchCodes),
+            ticketId: target.id,
+            title: target.title,
+            category: target.category,
+            borough: target.borough,
+            address: target.address,
+            lat: target.lat,
+            lng: target.lng,
+            severity: nextSeverity,
+            agency: prediction.agencyShort,
+            agencyFull: prediction.agencyFull,
+            predictedEtaHours: prediction.etaHours,
+            actionType: 'community_escalation',
+            confirmations: nextConfirmations,
+            timestamp: createdDisplay,
+            status: 'unread',
+          };
 
-      setDispatchInbox((prev) => [dispatchMessage, ...prev]);
+      // Update consolidated dispatch entry in place (no duplicate rows for the same ticket)
+      setDispatchInbox((prev) => [
+        dispatchMessage,
+        ...prev.filter((m) => m.ticketId !== target.id),
+      ]);
+      // Surface updated confirmation count as unread on the single consolidated notification
+      const consolidatedNotifId = `notif-dispatch-${target.id}`;
+      setReadNotificationIds((prev) =>
+        prev.filter((id) => id !== consolidatedNotifId)
+      );
       return dispatchMessage;
     },
     [tickets, dispatchInbox]

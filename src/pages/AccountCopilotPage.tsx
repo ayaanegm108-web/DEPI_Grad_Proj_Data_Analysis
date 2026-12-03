@@ -577,8 +577,8 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                       ? `آخر مزامنة: ${statsLastSyncedAt}`
                       : `Synced: ${statsLastSyncedAt}`
                     : isAr
-                    ? 'مستودع 1,230,119 سجل (الافتراضي)'
-                    : '1,230,119 Default Warehouse'}
+                    ? 'مستودع 928,384 سجل موثق (الافتراضي)'
+                    : '928,384 Verified Records (Default)'}
                 </div>
               </div>
             </div>
@@ -647,14 +647,14 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                     setStatsSyncFeedback({
                       ok: true,
                       message: isAr
-                        ? 'تمت استعادة مستودع البيانات الافتراضي (1,230,119 سجل).'
-                        : 'Restored default 1,230,119-record Power BI warehouse baseline.',
+                        ? 'تمت استعادة مستودع البيانات الافتراضي (928,384 سجل موثق).'
+                        : 'Restored default 928,384 Verified Records Power BI warehouse baseline.',
                     });
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'استعادة 1,230,119 الافتراضي' : 'Reset to 1,230,119 Default'}</span>
+                  <span>{isAr ? 'استعادة 928,384 الافتراضي' : 'Reset to 928,384 Default'}</span>
                 </button>
               )}
             </div>

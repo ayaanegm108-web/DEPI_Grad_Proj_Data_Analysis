@@ -471,3 +471,230 @@ export async function downloadIncidentReportPdf(
   doc.save(fileName);
   return fileName;
 }
+
+export interface DispatchSummaryPdfRow {
+  ticket: CivicTicket;
+  slaStatus: 'on_track' | 'at_risk' | 'breached' | 'resolved';
+  slaCountdown: string;
+}
+
+export function downloadDispatchSummaryPdf(
+  rows: DispatchSummaryPdfRow[],
+  meta: {
+    officialName?: string;
+    agency?: string;
+    filterNote?: string;
+  } = {}
+): string {
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'pt',
+    format: 'letter',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth(); // 792pt
+  const pageHeight = doc.internal.pageSize.getHeight(); // 612pt
+  const marginX = 36;
+  const contentWidth = pageWidth - marginX * 2;
+  const generatedTimestamp = new Date().toLocaleString('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+  // Institutional Deep Navy & Teal Header
+  doc.setFillColor(15, 23, 42); // #0F172A
+  doc.rect(0, 0, pageWidth, 82, 'F');
+  doc.setFillColor(13, 148, 136); // #0D9488 Teal accent
+  doc.rect(0, 82, pageWidth, 3.5, 'F');
+
+  doc.setTextColor(94, 234, 212); // teal-300
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text('CITY PULSE  |  OFFICIAL MUNICIPAL DISPATCH & SLA COMPLIANCE SUMMARY', marginX, 26);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(17);
+  doc.text('Live Dispatch Queue & SLA Threshold Brief', marginX, 49);
+
+  doc.setTextColor(203, 213, 225);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(
+    sanitizePdfText(
+      `Prepared for: ${meta.officialName || 'Municipal Operations Commander'} (${meta.agency || 'NYC Office of Civic Intelligence'})${meta.filterNote ? `  |  ${meta.filterNote}` : ''}`
+    ),
+    marginX,
+    67
+  );
+
+  doc.setTextColor(203, 213, 225);
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(`Generated: ${generatedTimestamp}`, pageWidth - marginX, 67, { align: 'right' });
+
+  // SLA Health KPI Strip
+  const onTrackCount = rows.filter((r) => r.slaStatus === 'on_track').length;
+  const atRiskCount = rows.filter((r) => r.slaStatus === 'at_risk').length;
+  const breachedCount = rows.filter((r) => r.slaStatus === 'breached').length;
+  const resolvedCount = rows.filter((r) => r.slaStatus === 'resolved').length;
+  const compliancePct =
+    rows.length > 0
+      ? Math.round(((onTrackCount + resolvedCount) / rows.length) * 100)
+      : 100;
+
+  let y = 102;
+  const kpiGap = 10;
+  const kpiW = (contentWidth - kpiGap * 4) / 5;
+  const kpiH = 48;
+
+  const kpis: Array<{ label: string; value: string; rgb: [number, number, number] }> = [
+    { label: 'TOTAL QUEUE', value: String(rows.length), rgb: [15, 23, 42] },
+    { label: 'ON TRACK (<85%)', value: String(onTrackCount), rgb: [5, 150, 105] },
+    { label: 'AT RISK (85-100%)', value: String(atRiskCount), rgb: [217, 119, 6] },
+    { label: 'SLA BREACHED', value: String(breachedCount), rgb: [220, 38, 38] },
+    { label: 'SLA COMPLIANCE', value: `${compliancePct}% (Target 85%)`, rgb: [13, 148, 136] },
+  ];
+
+  kpis.forEach((item, idx) => {
+    const bx = marginX + idx * (kpiW + kpiGap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.7);
+    doc.roundedRect(bx, y, kpiW, kpiH, 4, 4, 'FD');
+
+    doc.setTextColor(100, 116, 139);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.text(item.label, bx + 10, y + 16);
+
+    doc.setTextColor(item.rgb[0], item.rgb[1], item.rgb[2]);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text(item.value, bx + 10, y + 36);
+  });
+
+  y += kpiH + 18;
+
+  // Table Header
+  const cols = [
+    { label: 'TICKET ID', x: marginX + 6, w: 96 },
+    { label: 'INCIDENT & CATEGORY', x: marginX + 104, w: 206 },
+    { label: 'BOROUGH / ADDRESS', x: marginX + 314, w: 146 },
+    { label: 'AGENCY', x: marginX + 464, w: 66 },
+    { label: 'SEVERITY', x: marginX + 534, w: 58 },
+    { label: 'STATUS', x: marginX + 596, w: 62 },
+    { label: 'SLA COUNTDOWN', x: marginX + 662, w: 58 },
+  ];
+
+  const drawTableHeader = (topY: number) => {
+    doc.setFillColor(15, 23, 42);
+    doc.rect(marginX, topY, contentWidth, 22, 'F');
+    doc.setTextColor(226, 232, 240);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    cols.forEach((col) => {
+      doc.text(col.label, col.x, topY + 14);
+    });
+  };
+
+  drawTableHeader(y);
+  y += 22;
+
+  rows.forEach((row, idx) => {
+    const tk = row.ticket;
+    const rowH = 26;
+    if (y + rowH > pageHeight - 44) {
+      doc.addPage();
+      y = 38;
+      drawTableHeader(y);
+      y += 22;
+    }
+
+    if (idx % 2 === 0) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(marginX, y, contentWidth, rowH, 'F');
+    }
+
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.4);
+    doc.line(marginX, y + rowH, marginX + contentWidth, y + rowH);
+
+    const catMeta = CATEGORY_META[tk.category];
+    const borMeta = BOROUGH_DATA.find((b) => b.id === tk.borough);
+
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(2, 132, 199);
+    doc.text(sanitizePdfText(tk.id).slice(0, 17), cols[0].x, y + 15);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    const titleShort = sanitizePdfText(tk.title).slice(0, 38);
+    doc.text(titleShort, cols[1].x, y + 11);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text(sanitizePdfText(catMeta ? catMeta.label : tk.category), cols[1].x, y + 21);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text(
+      sanitizePdfText(`${borMeta ? borMeta.code : tk.borough} - ${tk.address}`).slice(0, 28),
+      cols[2].x,
+      y + 15
+    );
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(sanitizePdfText(tk.agency).slice(0, 11), cols[3].x, y + 15);
+
+    const [sr, sg, sb] = getSeverityRgb(tk.severity);
+    doc.setTextColor(sr, sg, sb);
+    doc.text(tk.severity, cols[4].x, y + 15);
+
+    const [str, stg, stb] = getStatusRgb(tk.status);
+    doc.setTextColor(str, stg, stb);
+    doc.text(sanitizePdfText(tk.status).slice(0, 11), cols[5].x, y + 15);
+
+    const slaRgb: [number, number, number] =
+      row.slaStatus === 'breached'
+        ? [220, 38, 38]
+        : row.slaStatus === 'at_risk'
+        ? [217, 119, 6]
+        : [5, 150, 105];
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(slaRgb[0], slaRgb[1], slaRgb[2]);
+    doc.text(sanitizePdfText(row.slaCountdown).slice(0, 15), cols[6].x, y + 15);
+
+    y += rowH;
+  });
+
+  // Footer
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p += 1) {
+    doc.setPage(p);
+    doc.setDrawColor(203, 213, 225);
+    doc.line(marginX, pageHeight - 34, pageWidth - marginX, pageHeight - 34);
+    doc.setTextColor(100, 116, 139);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.text(
+      'City Pulse Civic Intelligence PoC  |  85% Municipal SLA Compliance Target  |  Official Operations Summary',
+      marginX,
+      pageHeight - 20
+    );
+    doc.text(`Page ${p} of ${totalPages}`, pageWidth - marginX, pageHeight - 20, {
+      align: 'right',
+    });
+  }
+
+  const fileName = `CityPulse-Dispatch-SLA-Summary-${new Date().toISOString().slice(0, 10)}.pdf`;
+  doc.save(fileName);
+  return fileName;
+}
+

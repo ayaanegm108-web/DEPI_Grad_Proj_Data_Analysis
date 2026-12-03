@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FileCheck2,
+  FileDown,
   GitMerge,
   Image as ImageIcon,
   Layers,
@@ -16,15 +17,22 @@ import {
   Phone,
   PlayCircle,
   Plus,
+  Printer,
   Search,
   Shield,
   ShieldCheck,
+  Truck,
   Users,
   X,
 } from 'lucide-react';
 import { BoroughId, CivicTicket, Language, PageId } from '../types';
 import { BOROUGH_DATA, CATEGORY_META, haversineMeters } from '../data/nycData';
 import { useCityData } from '../context/CityDataContext';
+import { computeTicketSla, SlaHealthStatus } from '../utils/slaUtils';
+import {
+  downloadDispatchSummaryPdf,
+  downloadIncidentReportPdf,
+} from '../utils/generateIncidentPdf';
 
 interface OfficialDispatchPageProps {
   language: Language;
@@ -86,8 +94,10 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
   const [boroughFilter, setBoroughFilter] = useState<BoroughId | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [severityFilter, setSeverityFilter] = useState<string>('all');
+  const [slaFilter, setSlaFilter] = useState<SlaHealthStatus | 'all'>('all');
   const [mergeRadiusM, setMergeRadiusM] = useState<200 | 500>(200);
   const [actionToast, setActionToast] = useState<string | null>(null);
+  const [exportingTicketId, setExportingTicketId] = useState<string | null>(null);
   const [revealedTicketIds, setRevealedTicketIds] = useState<Record<string, boolean>>({});
   const [unmaskModalTicket, setUnmaskModalTicket] = useState<CivicTicket | null>(null);
   const [unmaskReason, setUnmaskReason] = useState<string>(
@@ -157,12 +167,23 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
     };
   }, [tickets]);
 
+  const ticketSlaMap = useMemo(() => {
+    const map: Record<string, ReturnType<typeof computeTicketSla>> = {};
+    for (const tk of tickets) {
+      map[tk.id] = computeTicketSla(tk);
+    }
+    return map;
+  }, [tickets]);
+
   const filteredTickets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tickets.filter((tk) => {
       if (boroughFilter !== 'all' && tk.borough !== boroughFilter) return false;
       if (statusFilter !== 'all' && tk.status !== statusFilter) return false;
       if (severityFilter !== 'all' && tk.severity !== severityFilter) return false;
+      if (slaFilter !== 'all' && ticketSlaMap[tk.id]?.status !== slaFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         tk.id.toLowerCase().includes(q) ||
@@ -171,7 +192,15 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
         tk.agency.toLowerCase().includes(q)
       );
     });
-  }, [tickets, searchQuery, boroughFilter, statusFilter, severityFilter]);
+  }, [
+    tickets,
+    searchQuery,
+    boroughFilter,
+    statusFilter,
+    severityFilter,
+    slaFilter,
+    ticketSlaMap,
+  ]);
 
   const handleAssignAgency = (ticket: CivicTicket, agency: string) => {
     assignTicketAgency(ticket.id, agency);
@@ -189,6 +218,63 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
         ? `تم تحديث حالة البلاغ ${ticket.id} إلى "${nextStatus}"`
         : `Updated ${ticket.id} status to ${nextStatus}`
     );
+  };
+
+  const handleAssignFieldCrew = (ticket: CivicTicket) => {
+    const agencyCode = normalizeAgencyCode(ticket.agency);
+    assignTicketAgency(ticket.id, agencyCode);
+    updateTicketStatus(ticket.id, 'Dispatched');
+    triggerToast(
+      isAr
+        ? `تم إرسال الفريق الميداني (${agencyCode}) إلى البلاغ ${ticket.id}`
+        : `Field crew assigned & dispatched (${agencyCode}) for ${ticket.id}`
+    );
+  };
+
+  const handleExportDispatchPdf = () => {
+    const rows = filteredTickets.map((tk) => {
+      const sla = ticketSlaMap[tk.id] ?? computeTicketSla(tk);
+      return {
+        ticket: tk,
+        slaStatus: sla.status,
+        slaCountdown: `${sla.statusLabelEn} · ${sla.countdownLabelEn}`,
+      };
+    });
+    const filterParts = [
+      boroughFilter !== 'all' ? `Borough: ${boroughFilter}` : 'All Boroughs',
+      statusFilter !== 'all' ? `Status: ${statusFilter}` : 'All Statuses',
+      slaFilter !== 'all' ? `SLA: ${slaFilter}` : '',
+    ].filter(Boolean);
+
+    const fileName = downloadDispatchSummaryPdf(rows, {
+      officialName: officialProfile?.fullName,
+      agency: officialProfile?.agency,
+      filterNote: filterParts.join(' · '),
+    });
+    triggerToast(
+      isAr
+        ? `تم تصدير ملخص العمليات والـ SLA بصيغة PDF (${fileName})`
+        : `Exported Official Dispatch & SLA Summary PDF (${fileName})`
+    );
+  };
+
+  const handleExportSingleTicketPdf = async (ticket: CivicTicket) => {
+    if (exportingTicketId) return;
+    setExportingTicketId(ticket.id);
+    try {
+      const fileName = await downloadIncidentReportPdf(ticket);
+      triggerToast(
+        isAr
+          ? `تم تحميل ملخص البلاغ ${ticket.id} (${fileName})`
+          : `Downloaded incident dossier PDF (${fileName})`
+      );
+    } finally {
+      setExportingTicketId(null);
+    }
+  };
+
+  const handlePrintSummary = () => {
+    window.print();
   };
 
   const handleMergePair = (pair: DuplicatePair) => {
@@ -311,18 +397,40 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleSimulateNearbyDuplicate()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>
-            {isAr
-              ? 'محاكاة بلاغ مكرر (200م)'
-              : 'Simulate 200m Duplicate Call'}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
+          <button
+            type="button"
+            onClick={handleExportDispatchPdf}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-teal-500/40 bg-teal-500/10 hover:bg-teal-500/20 text-teal-800 dark:text-teal-300 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            <span>
+              {isAr ? 'تصدير ملخص PDF' : 'Export SLA Summary PDF'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrintSummary}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0F1624] hover:bg-slate-50 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-200 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>{isAr ? 'طباعة' : 'Print'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSimulateNearbyDuplicate()}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>
+              {isAr
+                ? 'محاكاة بلاغ مكرر (200م)'
+                : 'Simulate 200m Duplicate Call'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Strip (Aggregated Metrics Only — Zero User Directory Clutter) */}
@@ -580,6 +688,19 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
               <option value="High">High</option>
               <option value="Moderate">Moderate</option>
             </select>
+
+            <select
+              aria-label="Filter by SLA status"
+              value={slaFilter}
+              onChange={(e) => setSlaFilter(e.target.value as SlaHealthStatus | 'all')}
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
+            >
+              <option value="all">{isAr ? 'كل حالات SLA' : 'All SLA States'}</option>
+              <option value="on_track">{isAr ? 'ضمن المسار (<85%)' : 'On Track (<85%)'}</option>
+              <option value="at_risk">{isAr ? 'معرض للخطر (85–100%)' : 'At Risk (85–100%)'}</option>
+              <option value="breached">{isAr ? 'تجاوز SLA' : 'SLA Breached'}</option>
+              <option value="resolved">{isAr ? 'تم الالتزام (مغلق)' : 'SLA Met (Closed)'}</option>
+            </select>
           </div>
         </div>
 
@@ -600,9 +721,9 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                   {isAr ? 'تعيين الجهة' : 'Assign Agency'}
                 </th>
                 <th className="py-3 px-4 text-start font-medium">
-                  {isAr ? 'الحالة' : 'Status'}
+                  {isAr ? 'الحالة والعد التنازلي لـ SLA' : 'Status & SLA Countdown'}
                 </th>
-                <th className="py-3 px-4 text-end font-medium">
+                <th className="py-3 px-4 text-end font-medium print:hidden">
                   {isAr ? 'إجراءات سريعة' : 'Quick Actions'}
                 </th>
               </tr>
@@ -623,7 +744,15 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                 filteredTickets.map((ticket) => {
                   const activeAgencyCode = normalizeAgencyCode(ticket.agency);
                   const isResolved = ticket.status === 'Resolved';
+                  const isDispatched = ticket.status === 'Dispatched';
                   const isInProgress = ticket.status === 'In Progress';
+                  const sla = ticketSlaMap[ticket.id] ?? computeTicketSla(ticket);
+                  const slaBadgeClass =
+                    sla.status === 'breached'
+                      ? 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'
+                      : sla.status === 'at_risk'
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                      : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-[#10B981]';
                   const severityTextClass =
                     ticket.severity === 'Critical'
                       ? 'text-rose-600 dark:text-rose-400 font-bold'
@@ -721,11 +850,15 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                           const hasPriorAudit = contactAccessLogs.some(
                             (log) => log.ticketId === ticket.id
                           );
+                          const rawAlias =
+                            ticket.reporterAlias || 'Verified Citizen #CP-8492';
                           const aliasLabel = isAnon
                             ? isAr
                               ? 'مُبلِّغ مجهول الهوية'
                               : 'Anonymous Reporter'
-                            : ticket.reporterAlias || 'Verified Citizen #CP-8492';
+                            : isAr
+                            ? rawAlias.replace('Verified Citizen', 'مواطن موثّق')
+                            : rawAlias;
 
                           return (
                             <div className="space-y-1.5">
@@ -858,13 +991,52 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                         <div className={`font-bold ${statusTextClass}`}>
                           {ticket.status}
                         </div>
+                        <div
+                          className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-semibold ${slaBadgeClass}`}
+                          title={`SLA Target: ${sla.targetHours}h (${sla.consumedPct}% elapsed)`}
+                        >
+                          {sla.status === 'breached' ? (
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                          ) : sla.status === 'resolved' ? (
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <Clock className="w-3 h-3 shrink-0" />
+                          )}
+                          <span>{isAr ? sla.statusLabelAr : sla.statusLabelEn}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-tabular">
+                            {isAr ? sla.countdownLabelAr : sla.countdownLabelEn}
+                          </span>
+                        </div>
                       </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-4 print:hidden">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button
                             type="button"
-                            disabled={isInProgress}
+                            disabled={isDispatched || isResolved}
+                            onClick={() => handleAssignFieldCrew(ticket)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-default ${
+                              isDispatched
+                                ? 'border-teal-500/45 bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                                : 'border-teal-500/40 bg-teal-500/10 hover:bg-teal-500/20 text-teal-800 dark:text-teal-300'
+                            }`}
+                          >
+                            <Truck className="w-3.5 h-3.5" />
+                            <span>
+                              {isDispatched
+                                ? isAr
+                                  ? 'تم توجيه الفريق'
+                                  : 'Crew Assigned'
+                                : isAr
+                                ? 'توجيه فريق ميداني'
+                                : 'Assign Field Crew'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isInProgress || isResolved}
                             onClick={() => handleSetStatus(ticket, 'In Progress')}
                             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-default ${
                               isInProgress
@@ -888,6 +1060,21 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>{isAr ? 'تم الحل' : 'Resolved'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={exportingTicketId === ticket.id}
+                            onClick={() => void handleExportSingleTicketPdf(ticket)}
+                            title={
+                              isAr
+                                ? 'تصدير ملخص البلاغ بصيغة PDF'
+                                : 'Export ticket summary as PDF'
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 hover:border-slate-400 hover:text-[#0F172A] dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+                          >
+                            <FileDown className="w-3.5 h-3.5" />
+                            <span>PDF</span>
                           </button>
                         </div>
                       </td>

@@ -11,10 +11,18 @@ import { IncidentCategory, Language } from '../types';
 
 export type VoiceLanguageMode = 'auto' | 'ar' | 'en';
 
+export type PrimaryCivicSector =
+  | 'Water & Sewer'
+  | 'Roads & Traffic'
+  | 'Housing & Buildings'
+  | 'Public Health & Environment';
+
 export interface VoiceTranscriptionResult {
   transcript: string;
   suggestedTitle?: string;
   category: IncidentCategory;
+  primarySector?: PrimaryCivicSector;
+  nearestAgency?: string;
   severity: 'Critical' | 'High' | 'Moderate';
   detectedLanguage: 'ar' | 'en';
 }
@@ -23,30 +31,6 @@ interface VoiceComplaintRecorderProps {
   language: Language;
   onTranscribed: (result: VoiceTranscriptionResult) => void;
 }
-
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: {
-    length: number;
-    [index: number]: {
-      isFinal: boolean;
-      [altIndex: number]: { transcript: string };
-    };
-  };
-}
-
-interface SpeechRecognitionInstance {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
 
 const WAVEFORM_BARS = 16;
 
@@ -87,7 +71,6 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [livePreview, setLivePreview] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [waveBars, setWaveBars] = useState<number[]>(() =>
     Array.from({ length: WAVEFORM_BARS }, () => 18)
@@ -99,8 +82,6 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
   const audioContextRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
-  const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
-  const liveTranscriptRef = useRef<string>('');
   const isMountedRef = useRef<boolean>(true);
   const voiceLangRef = useRef<VoiceLanguageMode>(voiceLang);
 
@@ -116,17 +97,6 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
-    }
-    if (speechRecRef.current) {
-      try {
-        speechRecRef.current.onresult = null;
-        speechRecRef.current.onerror = null;
-        speechRecRef.current.onend = null;
-        speechRecRef.current.stop();
-      } catch {
-        // ignore speech stop errors
-      }
-      speechRecRef.current = null;
     }
     if (audioContextRef.current) {
       try {
@@ -160,56 +130,6 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
     };
   }, []);
 
-  const startLiveSpeechPreview = (langMode: VoiceLanguageMode) => {
-    const win = window as unknown as {
-      SpeechRecognition?: SpeechRecognitionCtor;
-      webkitSpeechRecognition?: SpeechRecognitionCtor;
-    };
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SpeechRec) return;
-
-    try {
-      const rec = new SpeechRec();
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.lang =
-        langMode === 'ar'
-          ? 'ar-EG'
-          : langMode === 'en'
-          ? 'en-US'
-          : language === 'ar'
-          ? 'ar-EG'
-          : 'en-US';
-
-      let finalized = '';
-      rec.onresult = (event) => {
-        let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const piece = event.results[i]?.[0]?.transcript || '';
-          if (event.results[i].isFinal) {
-            finalized += `${piece} `;
-          } else {
-            interim += piece;
-          }
-        }
-        const combined = `${finalized}${interim}`.trim();
-        liveTranscriptRef.current = combined;
-        if (isMountedRef.current) {
-          setLivePreview(combined);
-        }
-      };
-
-      rec.onerror = () => {
-        // Live preview is purely optional; MediaRecorder + Gemini handles primary transcription
-      };
-
-      rec.start();
-      speechRecRef.current = rec;
-    } catch {
-      // Ignore if browser blocks concurrent SpeechRecognition
-    }
-  };
-
   const startWaveformAnimation = (stream: MediaStream) => {
     const AudioCtx =
       window.AudioContext ||
@@ -217,7 +137,6 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
         .webkitAudioContext;
 
     if (!AudioCtx) {
-      // Fallback smooth synthetic waveform
       let phase = 0;
       const tickFallback = () => {
         phase += 0.18;
@@ -254,7 +173,10 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
           const binIndex = Math.min(data.length - 1, Math.floor(i * 1.4));
           const energy = (data[binIndex] || 0) / 255;
           const ambient = 0.16 + Math.abs(Math.sin(phase + i * 0.45)) * 0.14;
-          const level = Math.min(100, Math.max(16, Math.round((energy * 0.85 + ambient) * 100)));
+          const level = Math.min(
+            100,
+            Math.max(16, Math.round((energy * 0.85 + ambient) * 100))
+          );
           nextBars.push(level);
         }
         if (isMountedRef.current) {
@@ -268,45 +190,86 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
     }
   };
 
-  const sendToGemini = async (audioBlob: Blob | null, fallbackText: string) => {
+  const sendToGemini = async (audioBlob: Blob | null) => {
     if (!isMountedRef.current) return;
     setIsProcessing(true);
     setErrorMsg(null);
 
     try {
-      let audioBase64: string | undefined;
-      let mimeType = 'audio/webm';
-
-      if (audioBlob && audioBlob.size > 0) {
-        audioBase64 = await blobToBase64(audioBlob);
-        mimeType = audioBlob.type || 'audio/webm';
-      }
-
-      if (!audioBase64 && !fallbackText.trim()) {
+      if (!audioBlob || audioBlob.size < 128) {
         throw new Error(
           language === 'ar'
-            ? 'لم يتم التقاط صوت كافٍ. يرجى التحدث لمدة ثانية على الأقل.'
-            : 'No clear audio was captured. Please speak for at least one second and try again.'
+            ? 'لم يتم التقاط صوت كافٍ. يرجى التحدث لمدة ثانية على الأقل قبل إيقاف التسجيل.'
+            : 'No clear audio clip was captured. Please speak for at least one second before stopping.'
         );
       }
 
-      const res = await fetch('/api/gemini/voice-complaint', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          audioBase64,
-          mimeType,
-          fallbackTranscript: fallbackText.trim(),
-          languageHint: voiceLangRef.current,
-          uiLanguage: language,
-        }),
-      });
+      const audioBase64 = await blobToBase64(audioBlob);
+      const mimeType = (audioBlob.type || 'audio/webm').split(';')[0].trim();
 
-      const data = (await res.json()) as Partial<VoiceTranscriptionResult> & {
-        error?: string;
+      const postVoiceClip = async () => {
+        const res = await fetch('/api/gemini/voice-complaint', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            audioBase64,
+            mimeType,
+            languageHint: voiceLangRef.current,
+            uiLanguage: language,
+          }),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        const rawText = await res.text();
+        return { res, contentType, rawText };
       };
 
+      let attempt = await postVoiceClip();
+      for (let retry = 0; retry < 2; retry += 1) {
+        const isStartupHtml =
+          !attempt.contentType.toLowerCase().includes('application/json') &&
+          attempt.rawText.trim().startsWith('<');
+        if (!isStartupHtml) break;
+        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        attempt = await postVoiceClip();
+      }
+
+      const { res, rawText } = attempt;
+      let data: Partial<VoiceTranscriptionResult> & {
+        error?: string;
+        noSpeech?: boolean;
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch (parseErr) {
+        console.error('[VoiceComplaintRecorder] JSON parse failed:', {
+          status: res.status,
+          parseErr,
+          rawPreview: rawText.slice(0, 300),
+        });
+        throw new Error(
+          language === 'ar'
+            ? `استجابة غير متوقعة من خادم التفريغ الصوتي (HTTP ${res.status}). يرجى المحاولة مرة أخرى.`
+            : `Unexpected voice transcription response (HTTP ${res.status}). Please try again.`
+        );
+      }
+
+      if (res.status === 422 || data.noSpeech) {
+        if (isMountedRef.current) {
+          setErrorMsg(
+            data.error ||
+              (language === 'ar'
+                ? 'تعذر سماع كلام واضح في التسجيل. يرجى التحدث بالقرب من الميكروفون وإعادة المحاولة.'
+                : 'Could not detect clear speech in the recording. Please speak closer to the microphone and try again.')
+          );
+        }
+        return;
+      }
+
       if (!res.ok) {
+        console.error('[VoiceComplaintRecorder] Server error:', data);
         throw new Error(
           data.error ||
             (language === 'ar'
@@ -316,11 +279,14 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
       }
 
       if (!data.transcript) {
-        throw new Error(
-          language === 'ar'
-            ? 'تعذر استخراج نص الشكوى من التسجيل الصوتي.'
-            : 'Could not extract complaint text from the audio recording.'
-        );
+        if (isMountedRef.current) {
+          setErrorMsg(
+            language === 'ar'
+              ? 'تعذر استخراج نص الشكوى من التسجيل الصوتي. يرجى التحدث بوضوح وإعادة المحاولة.'
+              : 'Could not extract complaint text from the audio recording. Please speak clearly and try again.'
+          );
+        }
+        return;
       }
 
       if (isMountedRef.current) {
@@ -328,16 +294,21 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
           transcript: data.transcript,
           suggestedTitle: data.suggestedTitle,
           category: data.category || 'street_infrastructure',
+          primarySector: data.primarySector,
+          nearestAgency: data.nearestAgency,
           severity: data.severity || 'Moderate',
-          detectedLanguage: data.detectedLanguage || (language === 'ar' ? 'ar' : 'en'),
+          detectedLanguage:
+            data.detectedLanguage || (language === 'ar' ? 'ar' : 'en'),
         });
-        setLivePreview('');
       }
     } catch (err: unknown) {
+      console.error('[VoiceComplaintRecorder] Transcription error:', err);
       if (isMountedRef.current) {
         const message =
           err instanceof Error
             ? err.message
+            : language === 'ar'
+            ? 'تعذر تفريغ التسجيل الصوتي.'
             : 'Unable to transcribe voice complaint.';
         setErrorMsg(message);
       }
@@ -350,34 +321,27 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
 
   const handleStartRecording = async () => {
     setErrorMsg(null);
-    setLivePreview('');
-    liveTranscriptRef.current = '';
     setElapsedSec(0);
     audioChunksRef.current = [];
 
-    const hasMediaDevices =
-      typeof navigator !== 'undefined' &&
-      Boolean(navigator.mediaDevices?.getUserMedia);
-
-    if (!hasMediaDevices || typeof MediaRecorder === 'undefined') {
-      // Fallback strictly to Web Speech API if MediaRecorder is unavailable
-      const win = window as unknown as {
-        SpeechRecognition?: SpeechRecognitionCtor;
-        webkitSpeechRecognition?: SpeechRecognitionCtor;
-      };
-      if (win.SpeechRecognition || win.webkitSpeechRecognition) {
-        setIsRecording(true);
-        startLiveSpeechPreview(voiceLang);
-        timerRef.current = window.setInterval(() => {
-          setElapsedSec((prev) => prev + 1);
-        }, 1000);
-        return;
-      }
-
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia
+    ) {
       setErrorMsg(
         language === 'ar'
-          ? 'المتصفح لا يدعم تسجيل الميكروفون. يرجى كتابة الشكوى يدوياً أو استخدام Chrome/Edge.'
-          : 'Your browser does not support microphone recording. Please type your complaint or use Chrome/Edge.'
+          ? 'الميكروفون غير متاح أو محظور في هذا المتصفح/الإطار. يرجى التأكد من تفعيل أذونات الميكروفون أو كتابة الشكوى يدوياً.'
+          : 'Microphone capture is unavailable or blocked in this browser/iframe. Please allow microphone access or type your complaint manually.'
+      );
+      return;
+    }
+
+    if (typeof MediaRecorder === 'undefined') {
+      setErrorMsg(
+        language === 'ar'
+          ? 'متصفحك لا يدعم تسجيل الصوت (MediaRecorder). يرجى استخدام Chrome أو Edge أو Safari الحديث.'
+          : 'Your browser does not support MediaRecorder audio capture. Please use modern Chrome, Edge, or Safari.'
       );
       return;
     }
@@ -399,29 +363,39 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
         }
       };
 
+      recorder.onerror = (ev) => {
+        console.error('[VoiceComplaintRecorder] MediaRecorder error:', ev);
+        stopHardwareResources();
+        if (isMountedRef.current) {
+          setIsRecording(false);
+          setErrorMsg(
+            language === 'ar'
+              ? 'حدث خطأ أثناء تسجيل الصوت. يرجى إعادة المحاولة.'
+              : 'An audio recording error occurred. Please try again.'
+          );
+        }
+      };
+
       recorder.onstop = () => {
         const chunks = audioChunksRef.current;
         const resolvedType =
           recorder.mimeType || mimeType || chunks[0]?.type || 'audio/webm';
         const blob =
           chunks.length > 0 ? new Blob(chunks, { type: resolvedType }) : null;
-        const capturedLiveText = liveTranscriptRef.current;
         stopHardwareResources();
         if (isMountedRef.current) {
           setIsRecording(false);
-          void sendToGemini(blob, capturedLiveText);
+          void sendToGemini(blob);
         }
       };
 
       recorder.start(250);
       setIsRecording(true);
       startWaveformAnimation(stream);
-      startLiveSpeechPreview(voiceLang);
 
       timerRef.current = window.setInterval(() => {
         setElapsedSec((prev) => {
           if (prev >= 59) {
-            // Auto-stop at 60s to keep payload lean
             handleStopRecording();
             return 60;
           }
@@ -429,19 +403,39 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
         });
       }, 1000);
     } catch (err: unknown) {
+      console.error('[VoiceComplaintRecorder] getUserMedia failed:', err);
       stopHardwareResources();
       const name = err instanceof Error ? err.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      if (
+        name === 'NotAllowedError' ||
+        name === 'PermissionDeniedError' ||
+        name === 'SecurityError'
+      ) {
         setErrorMsg(
           language === 'ar'
-            ? 'تم رفض إذن الميكروفون. يرجى السماح بالوصول للميكروفون من شريط المتصفح.'
-            : 'Microphone permission was denied. Please allow microphone access in your browser address bar.'
+            ? 'تم حظر إذن الميكروفون. يرجى قبول نافذة طلب الوصول أو السماح بالميكروفون من إعدادات المتصفح.'
+            : 'Microphone access was blocked. Please accept the Access Request prompt or allow microphone permission in your browser settings.'
+        );
+      } else if (
+        name === 'NotFoundError' ||
+        name === 'DevicesNotFoundError'
+      ) {
+        setErrorMsg(
+          language === 'ar'
+            ? 'لم يتم العثور على ميكروفون متصل بهذا الجهاز.'
+            : 'No microphone hardware was detected on this device.'
+        );
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        setErrorMsg(
+          language === 'ar'
+            ? 'الميكروفون قيد الاستخدام حالياً من قِبل تطبيق آخر. أغلقه وحاول مرة أخرى.'
+            : 'Your microphone is currently in use by another application. Close it and try again.'
         );
       } else {
         setErrorMsg(
           language === 'ar'
-            ? 'تعذر الوصول إلى الميكروفون. تأكد من توصيل جهاز صوت والمحاولة مرة أخرى.'
-            : 'Could not access the microphone. Check your audio input device and try again.'
+            ? 'تعذر الوصول إلى الميكروفون. تأكد من توصيل جهاز صوت وتفعيل الإذن ثم حاول مرة أخرى.'
+            : 'Could not access microphone hardware. Please check your audio device and permissions, then try again.'
         );
       }
     }
@@ -453,16 +447,12 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
       try {
         recorder.stop();
         return;
-      } catch {
-        // fall through to manual cleanup
+      } catch (err) {
+        console.error('[VoiceComplaintRecorder] Stop error:', err);
       }
     }
-
-    // Speech-only fallback stop path
-    const capturedLiveText = liveTranscriptRef.current;
     stopHardwareResources();
     setIsRecording(false);
-    void sendToGemini(null, capturedLiveText);
   };
 
   const formattedTime = `${String(Math.floor(elapsedSec / 60)).padStart(
@@ -546,23 +536,23 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
         </div>
       </div>
 
-      {/* Live Recording Waveform + Real-Time Speech Preview */}
+      {/* Live Recording Indicator + Waveform */}
       {isRecording && (
-        <div className="p-3 rounded-lg border border-emerald-500/40 bg-emerald-950/10 dark:bg-emerald-950/25 space-y-2">
+        <div className="p-3 rounded-lg border border-red-400/50 bg-red-50/70 dark:bg-red-950/20 space-y-2">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-[#10B981]">
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-red-700 dark:text-red-300">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
               <span>
                 {language === 'ar'
-                  ? 'جاري الاستماع — تحدث بالعربية أو الإنجليزية...'
-                  : 'Listening — speak in Arabic or English...'}
+                  ? `جارٍ التسجيل (${formattedTime}) — تحدث بالعربية أو المصرية أو الإنجليزية ثم اضغط إيقاف`
+                  : `Recording (${formattedTime}) — speak in Arabic, Egyptian, or English, then click Stop`}
               </span>
             </div>
 
             {/* Animated Audio Waveform */}
             <div
               aria-hidden="true"
-              className="flex items-center gap-[3px] h-7 px-2"
+              className="flex items-center gap-[3px] h-7 px-2 shrink-0"
             >
               {waveBars.map((heightPct, idx) => (
                 <span
@@ -573,30 +563,38 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
               ))}
             </div>
           </div>
-
-          {livePreview && (
-            <div className="text-xs text-slate-700 dark:text-slate-200 bg-white/70 dark:bg-[#090D16]/70 px-2.5 py-1.5 rounded border border-slate-200/80 dark:border-slate-800 italic">
-              “{livePreview}”
-            </div>
-          )}
         </div>
       )}
 
-      {/* Gemini Processing Bar */}
+      {/* Gemini Processing Loading Skeleton */}
       {isProcessing && (
-        <div className="px-3 py-2 rounded-lg border border-sky-400/40 bg-sky-50 dark:bg-sky-950/25 text-xs text-sky-900 dark:text-sky-200 flex items-center gap-2">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#38BDF8] shrink-0" />
-          <span>
-            {language === 'ar'
-              ? 'جارٍ التفريغ الصوتي وتحديد الفئة ودرجة الخطورة تلقائياً عبر Gemini...'
-              : 'Gemini is transcribing your audio and inferring the matching 311 hazard category & severity...'}
-          </span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="p-3.5 rounded-lg border border-sky-400/40 bg-sky-50/80 dark:bg-[#0B1729] space-y-2.5"
+        >
+          <div className="flex items-center gap-2 text-xs font-medium text-sky-900 dark:text-sky-200">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#38BDF8] shrink-0" />
+            <span>
+              {language === 'ar'
+                ? 'جارٍ التفريغ الصوتي واستخراج القطاع ودرجة الخطورة والجهة الأقرب عبر Gemini...'
+                : 'Transcribing voice clip & extracting Sector, Severity, and Nearest Agency via Gemini...'}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-2" aria-hidden="true">
+            <div className="h-10 rounded-md bg-slate-200/80 dark:bg-slate-800/80 animate-pulse" />
+            <div className="h-10 rounded-md bg-slate-200/80 dark:bg-slate-800/80 animate-pulse" />
+            <div className="h-10 rounded-md bg-slate-200/80 dark:bg-slate-800/80 animate-pulse" />
+          </div>
         </div>
       )}
 
-      {/* Error Notice */}
+      {/* Clear Hardware / Permission Error Notice */}
       {errorMsg && (
-        <div className="px-3 py-2 rounded-lg border border-red-300 dark:border-red-800/80 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
+        <div
+          role="alert"
+          className="px-3 py-2 rounded-lg border border-red-300 dark:border-red-800/80 bg-red-50 dark:bg-red-950/30 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-2"
+        >
           <div className="flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>

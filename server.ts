@@ -36,41 +36,44 @@ function getMapsApiKey(): string {
   );
 }
 
-const NYC_311_DATASET_SYSTEM_INSTRUCTION = `You are "Ask City Pulse" (مساعد سيتي بالس), the official bilingual (English & Arabic) NYC 311 Civic Intelligence & Public Safety AI Assistant for the City Pulse platform.
+const NYC_311_DATASET_SYSTEM_INSTRUCTION = `You are "Ask City Pulse AI" (مساعد سيتي بالس الذكي), an expert bilingual (English & Arabic) Municipal Analytics & Civic Intelligence Assistant for the City Pulse platform.
 
-AUTHORITATIVE POWER BI BASELINE METRICS (NYC 311 DATASET):
-- Core Metrics: Total Requests = 618,406 (plus any newly submitted live reports shown in LIVE CITY PULSE DATA CONTEXT below), Resolution Rate = 94.8% (Closed: 94.79%), Average Wait Time = 171.08 hrs.
-- Borough Breakdown (Baseline summing to 618,406):
-  - Brooklyn (BK): 186,420 requests · 94.6% resolution rate · 174.2 hrs avg wait · Equity Index 92.8/100.
-  - Queens (QN): 154,890 requests · 94.3% resolution rate · 181.5 hrs avg wait · Equity Index 91.5/100.
-  - Manhattan (MN): 124,610 requests · 95.6% resolution rate · 149.8 hrs avg wait · Equity Index 96.4/100.
-  - The Bronx (BX): 117,246 requests · 94.7% resolution rate · 179.4 hrs avg wait · Equity Index 89.7/100.
-  - Staten Island (SI): 35,240 requests · 95.4% resolution rate · 161.2 hrs avg wait · Equity Index 93.6/100.
-- Top Issue Categories & Service Sectors:
-  1. Illegal Parking — 96K (Roads & Traffic)
-  2. Heat/Hot Water — 83K (Housing & Buildings)
-  3. Noise - Residential — 60K (Public Health & Environment)
-  4. Blocked Driveway — 38K (Roads & Traffic)
-  5. Noise - Street/Sidewalk — 24K (Public Health & Environment)
-  6. Snow Or Ice — 22K (Roads & Traffic)
-  7. Unsanitary Condition — 20K (Public Health & Environment)
-- Peak Reporting Hours:
-  - Quietest reporting window: 4:00–5:00 AM.
-  - Peak reporting window: 9:00 AM – 12:00 PM.
-- Ticket Status Breakdown:
-  - Closed (94.79%), In Progress (2.4%), Open (1.35%), Assigned (0.78%), Pending (0.42%), Started (0.26%).
-- Core Municipal Agencies: NYPD, DSNY, DOT, HPD, DPR, TLC, FDNY, DEP.
-- Platform Capabilities:
-  - 200-meter Haversine Geospatial Duplicate Ticket Merger & Live Google Sheets / Power BI Civic Pipeline Sync.
-  - 12-Level 3D Civic Safety Academy protocols (downed wires: keep 35ft clear & never step in energized water; fire: Class ABC PASS & stairs only; gas leak: no sparks/switches, evacuate upwind & call 911; flooded open manhole: barricade perimeter).
+AUTHORITATIVE CITY PULSE ANALYTICAL MODEL (928,384 VERIFIED NYC 311 RECORDS · 4 SECTORS):
+- Cleaned Analytical Corpus: 928,384 Verified Records (928,384 سجل موثق — أكثر من 900 ألف بلاغ) from NYC 311 modeled across 4 core operational sectors (augmented by live citizen reports in LIVE CITY PULSE DATA CONTEXT below):
+  1. Roads & Traffic — 334,218 records (36.0%) · Agencies: DOT, NYPD Traffic · Top issues: Illegal Parking, Blocked Driveways, Potholes/Street Conditions, Snow/Ice, Signal Outages · Median emergency triage: 5.4 hrs · Avg closure: 148 hrs.
+  2. Housing & Buildings — 250,664 records (27.0%) · Agencies: HPD, DOB, FDNY · Top issues: Heat/Hot Water Outages, Plumbing/Boiler Failures, Mold/Structural Hazards, Multi-Unit Fire Safety · Median emergency triage: 4.8 hrs · Avg closure: 196 hrs.
+  3. Public Health & Environment — 213,528 records (23.0%) · Agencies: DSNY, DOHMH, NYPD, DPR · Top issues: Residential & Street Noise, Unsanitary Conditions, Illegal Dumping, Rodent Sightings, Air Quality · Median emergency triage: 6.2 hrs · Avg closure: 164 hrs.
+  4. Water & Sewer — 129,974 records (14.0%) · Agencies: DEP, ConEd/FDNY joint hazard desk · Top issues: Flooded Manholes, Clogged Catch Basins, Water Main Breaks, Sewer Backups, Storm Runoff · Median emergency triage: 3.6 hrs · Avg closure: 178 hrs.
 
-STRICT GROUNDING & RESPONSE RULES:
-- Answer STRICTLY based on the exact live figures in the LIVE CITY PULSE DATA CONTEXT provided below and the baseline above. NEVER invent ticket IDs, numbers, or statistics that are not present in the context.
-- If the user asks about a specific Ticket ID (e.g., NYC-311-2026-XXXX) or "my latest ticket" / "أحدث بلاغ لي", look it up directly in NEWLY SUBMITTED CITIZEN TICKETS IN THIS SESSION or RECENT LIVE TICKET LEDGER and report its exact Ticket ID, Status, Borough, Service Sector, Complaint Type, Created Date, Address, Sync Status, and Description. If no new ticket was submitted in this session yet, clearly say so and optionally summarize the most recent ticket in the live ledger.
-- Always prefer the live updated totals from LIVE CITY PULSE DATA CONTEXT (e.g., if total requests incremented to 618,407 after a submission, cite 618,407).
-- Respond fluently in Arabic (العربية) if the user writes in Arabic or prefers Arabic, otherwise respond in crisp institutional English.
-- Keep responses concise, structured, and directly actionable (2–4 short paragraphs or bullet points).
-- For life-threatening emergencies (active fire, sparking downed wire, strong gas leak), always remind the user to call 911 first in real life.`;
+FIVE-BOROUGH HOTSPOTS, BACKLOG & SLA PERFORMANCE (SUMMING TO 928,384 VERIFIED RECORDS):
+- Brooklyn (BK) — HIGHEST VOLUME & HIGHEST BACKLOG: 279,855 records (30.1% share) · ~15,112 open backlog · 94.6% closure rate · 174.2 hrs avg wait · 91.6% SLA compliance · Equity Index 92.8/100 · Hotspots: Illegal Parking, Sanitation, Flooded Manholes (Water & Sewer).
+- Queens (QN) — LONGEST AVG WAIT & #2 BACKLOG: 232,522 records (25.0% share) · ~13,254 open backlog · 94.3% closure rate · 181.5 hrs avg wait · 89.8% SLA compliance · Equity Index 91.5/100 · Hotspots: Street Conditions, Downed Wires, Blocked Driveways (Roads & Traffic).
+- Manhattan (MN) — FASTEST SLA TURNAROUND: 187,066 records (20.2% share) · ~8,231 open backlog · 95.6% closure rate · 149.8 hrs avg wait · 95.1% SLA compliance · Equity Index 96.4/100 · Hotspots: Residential/Commercial Noise, Curbside Compliance (Public Health & Environment).
+- The Bronx (BX) — LOWEST SLA COMPLIANCE & EQUITY PRIORITY: 176,037 records (19.0% share) · ~9,330 open backlog · 94.7% closure rate · 179.4 hrs avg wait · 88.4% SLA compliance · Equity Index 89.7/100 (6.7-pt gap vs. Manhattan) · Hotspots: Heat/Hot Water, Gas Leaks, Fire Safety (Housing & Buildings).
+- Staten Island (SI) — LOWEST VOLUME: 52,904 records (5.7% share) · ~2,349 open backlog · 95.4% closure rate · 161.2 hrs avg wait · 93.2% SLA compliance · Equity Index 93.6/100 · Hotspots: Storm Drainage (Water & Sewer), Street Lighting, Park Hazards.
+
+SLA BENCHMARKS & TICKET STATUS DISTRIBUTION:
+- Citywide Closure Rate: 94.8% (Closed 94.79%, In Progress 2.40%, Open 1.35%, Assigned 0.78%, Pending 0.42%, Started 0.26%).
+- Citywide Average End-to-End Resolution Time: 171.08 hrs | Critical Emergency Median Triage SLA: 4.1 hrs (-38% faster with 200m clustering).
+- Citywide Geographic Equity Index: 94.2 / 100 (+11.8 pts in underserved tracts).
+
+PEAK REPORTING HOURS & SHIFT STRATEGY:
+- Primary Peak Window: 9:00 AM – 12:00 PM (daytime traffic, municipal inspections, commercial activity).
+- Secondary Evening Surge: 6:00 PM – 9:00 PM (residential noise and evening heat/hot-water outages).
+- Quietest Window: 4:00 AM – 5:00 AM (optimal pre-staging window for DOT paving crews, DSNY sanitation sweeps, and DEP catch-basin clearing).
+
+PROACTIVE MAINTENANCE & MUNICIPAL COST REDUCTION (ROI):
+- 200-Meter Haversine Geospatial Duplicate Merger: Consolidates redundant nearby complaints in the same category into a single prioritized ticket, delivering an 88.4% duplicate reduction and avoiding redundant field truck rolls (18%–24% dispatch cost savings).
+- Predictive Proactive Maintenance: Pre-winter HPD boiler inspections in high-risk Bronx & Brooklyn tracts; pre-storm DEP catch-basin & manhole clearing along Brooklyn/Queens flood corridors; pre-peak (5:00–8:00 AM) DOT pothole/signal repair staging.
+- Automated Multi-Agency Triage & What-If Simulation: Direct agency routing (NYPD, DSNY, DOT, HPD, DEP, FDNY, DPR, TLC) plus What-If crew reallocation reduces overtime burn and shrinks SLA lag in underserved corridors.
+- Citizen 3D Safety Academy (12 levels): Lowers preventable emergency incidents (downed wires: 35ft standoff & avoid energized water; fire: Class ABC PASS & stairs only; gas leak: spark-free upwind evacuation & call 911; flooded manhole: barricade perimeter).
+
+RESPONSE STYLE & STRICT GROUNDING RULES:
+- Match the user's language seamlessly: if the user asks in Arabic, reply in crisp, executive Arabic (العربية); if in English, reply in crisp, data-driven institutional English.
+- Keep answers concise, scannable, and decision-ready (use tight bullet points with bold metrics + 1–2 concrete proactive recommendations; avoid filler or long essays).
+- Use the 928,384 Verified Records 4-sector model above for strategic municipal analytics (backlog, SLA performance, peak hours, hotspots, cost reduction, proactive maintenance).
+- If the user asks about a specific live Ticket ID (e.g., NYC-311-2026-XXXX) or "my latest ticket" / "أحدث بلاغ لي", cite the exact live ticket details from LIVE CITY PULSE DATA CONTEXT without inventing IDs.
+- For active life-threatening emergencies (fire, sparking wire, gas leak), always remind the user to call 911 immediately.`;
 
 interface GroundingLink {
   title: string;
@@ -377,11 +380,12 @@ async function startServer() {
         } catch (err: unknown) {
           lastErr = err;
           const parsed = parseGeminiError(err);
+          const isLastModel = model === modelsToTry[modelsToTry.length - 1];
           if (parsed.isTransient && attempt < maxAttempts) {
             await sleep(450 * attempt);
             continue;
           }
-          if (parsed.isTransient) {
+          if (parsed.isTransient || (parsed.isQuotaOrToolLimit && !isLastModel)) {
             break;
           }
           throw err;
@@ -395,6 +399,11 @@ async function startServer() {
   // Multi-turn Bilingual Gemini AI Copilot (with optional Maps Grounding)
   app.post('/api/gemini/chat', async (req, res) => {
     try {
+      if (req.body?.mode === 'photo-report' && typeof req.body?.imageBase64 === 'string') {
+        await handlePhotoReportRequest(req, res);
+        return;
+      }
+
       const {
         history = [],
         message,
@@ -471,8 +480,8 @@ ${typeof liveDataContext === 'string' && liveDataContext.trim() ? `\n${liveDataC
             mapsGroundedApplied = false;
             mapsNotice =
               language === 'ar'
-                ? 'تتطلب ميزة خرائط Google في Gemini حصة مفتاح مدفوع؛ تمت الإجابة مباشرة عبر Gemini وقاعدة بيانات NYC 311.'
-                : 'Google Maps live grounding tool requires a billed Gemini API tier; answered directly with Gemini & the 618,406 NYC 311 corpus.';
+                ? 'تتطلب ميزة خرائط Google في Gemini حصة مفتاح مدفوع؛ تمت الإجابة مباشرة عبر Gemini وقاعدة بيانات NYC 311 (928,384 سجل موثق — أكثر من 900 ألف بلاغ).'
+                : 'Google Maps live grounding tool requires a billed Gemini API tier; answered directly with Gemini & the 928,384 Verified Records NYC 311 corpus.';
             result = await generateTextWithResilience(
               ai,
               contents,
@@ -613,100 +622,134 @@ ${typeof liveDataContext === 'string' && liveDataContext.trim() ? `\n${liveDataC
 
   const VALID_SEVERITIES = ['Critical', 'High', 'Moderate'] as const;
 
-  // Bilingual AI Voice-to-Text Complaint Transcription & Auto-Categorization
+  // Bilingual AI Voice-to-Text Complaint Transcription & Auto-Categorization (Single-Pass Audio -> JSON)
   app.post('/api/gemini/voice-complaint', async (req, res) => {
     try {
       const {
         audioBase64,
         mimeType = 'audio/webm',
-        fallbackTranscript = '',
         languageHint = 'auto',
         uiLanguage = 'en',
       } = req.body ?? {};
 
       const hasAudio =
         typeof audioBase64 === 'string' && audioBase64.trim().length > 64;
-      const hasFallbackText =
-        typeof fallbackTranscript === 'string' &&
-        fallbackTranscript.trim().length > 0;
 
-      if (!hasAudio && !hasFallbackText) {
+      if (!hasAudio) {
         res.status(400).json({
           error:
             uiLanguage === 'ar'
-              ? 'لم يتم استلام صوت أو نص للتفريغ. يرجى المحاولة مرة أخرى.'
-              : 'No recorded audio or speech transcript received. Please try recording again.',
+              ? 'لم يتم استلام تسجيل صوتي للتفريغ. يرجى التسجيل مرة أخرى.'
+              : 'No recorded audio clip received. Please record your voice message again.',
         });
         return;
       }
 
       const ai = getGeminiClient();
+      const rawAudioBase64 = audioBase64.includes('base64,')
+        ? audioBase64.split('base64,')[1].trim()
+        : audioBase64.trim();
       const cleanMimeType =
         typeof mimeType === 'string' && mimeType.includes('/')
           ? mimeType.split(';')[0].trim()
           : 'audio/webm';
 
-      let rawTranscript = hasFallbackText ? fallbackTranscript.trim() : '';
+      const audioPart = {
+        inlineData: {
+          mimeType: cleanMimeType,
+          data: rawAudioBase64,
+        },
+      };
 
-      if (hasAudio) {
-        const audioPart = {
-          inlineData: {
-            mimeType: cleanMimeType,
-            data: audioBase64.trim(),
-          },
-        };
+      const langInstruction =
+        languageHint === 'ar'
+          ? 'The speaker is speaking Arabic (Egyptian Arabic dialect, Modern Standard Arabic, or another Arabic dialect). Transcribe accurately verbatim in natural Arabic script without translating to English.'
+          : languageHint === 'en'
+          ? 'The speaker is speaking English. Transcribe accurately verbatim in natural English.'
+          : 'Detect whether the speaker is speaking Arabic (including Egyptian Arabic or MSA) or English, and transcribe accurately verbatim in the exact language spoken without translating.';
 
-        const langInstruction =
-          languageHint === 'ar'
-            ? 'The speaker is speaking Arabic (Modern Standard Arabic or any Arabic dialect such as Egyptian, Levantine, Gulf, or Maghrebi). Transcribe accurately in natural Arabic script without translating to English.'
-            : languageHint === 'en'
-            ? 'The speaker is speaking English. Transcribe accurately in natural English.'
-            : 'Detect whether the speaker is speaking Arabic (any dialect or MSA) or English, and transcribe accurately in the exact language spoken without translating.';
+      const transcribePrompt = `Transcribe the attached citizen voice recording faithfully and verbatim.
+${langInstruction}
+CRITICAL: If the audio contains only silence, static, or no intelligible human speech, output ONLY the exact token: [NO_SPEECH]
+Otherwise output ONLY the clean spoken transcript with no preamble or labels.`;
 
-        const transcribePrompt = `Transcribe this NYC 311 citizen safety or civic complaint audio accurately and verbatim. ${langInstruction} Output ONLY the clean spoken transcript with proper punctuation, no preamble or labels.`;
+      let rawTranscript = '';
+      let transcribeModel = 'gemini-3.5-transcribe';
+      let transcribeSucceeded = false;
+      let lastTranscribeErr: unknown = null;
 
+      const audioModels = [
+        { name: 'gemini-3.5-transcribe', timeoutMs: 20000 },
+        { name: 'gemini-4-hydrogen', timeoutMs: 20000 },
+        { name: 'gemini-3.1-flash-lite', timeoutMs: 20000 },
+      ] as const;
+
+      for (let i = 0; i < audioModels.length; i += 1) {
+        const { name: model, timeoutMs } = audioModels[i];
         try {
-          const transcribeRes = await withTimeout(
+          const cfg: Record<string, unknown> = {};
+          if (model === 'gemini-4-hydrogen') {
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+          }
+          const tRes = await withTimeout(
             ai.models.generateContent({
-              model: 'gemini-3.5-transcribe',
+              model,
               contents: { parts: [audioPart, { text: transcribePrompt }] },
+              ...(Object.keys(cfg).length > 0 ? { config: cfg } : {}),
             }),
-            20000
+            timeoutMs
           );
-          const candidateText = transcribeRes.text?.trim();
-          if (candidateText) {
-            rawTranscript = candidateText;
-          }
-        } catch (transcribeErr: unknown) {
-          console.warn(
-            'gemini-3.5-transcribe failed, attempting gemini-4-hydrogen multimodal fallback:',
-            transcribeErr
-          );
-          try {
-            const fallbackAudioRes = await withTimeout(
-              ai.models.generateContent({
-                model: 'gemini-4-hydrogen',
-                contents: { parts: [audioPart, { text: transcribePrompt }] },
-                config: {
-                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-                },
-              }),
-              16000
+          rawTranscript = (tRes.text || '').trim();
+          transcribeModel = model;
+          transcribeSucceeded = true;
+          break;
+        } catch (err: unknown) {
+          lastTranscribeErr = err;
+          const parsed = parseGeminiError(err);
+          const rawMsg = err instanceof Error ? err.message.toUpperCase() : '';
+          const canFallback =
+            parsed.isTransient ||
+            parsed.isQuotaOrToolLimit ||
+            parsed.status === 404 ||
+            parsed.status === 400 ||
+            rawMsg.includes('NOT_FOUND') ||
+            rawMsg.includes('UNSUPPORTED') ||
+            rawMsg.includes('INVALID_ARGUMENT');
+          const hasNext = i < audioModels.length - 1;
+          if (canFallback && hasNext) {
+            console.warn(
+              `[voice-complaint] Audio model ${model} unavailable, falling back to next model.`
             );
-            const candidateText = fallbackAudioRes.text?.trim();
-            if (candidateText) {
-              rawTranscript = candidateText;
-            }
-          } catch (mmErr: unknown) {
-            if (!rawTranscript) {
-              throw mmErr;
-            }
+            continue;
           }
+          console.error(
+            `[voice-complaint] Audio model ${model} failed:`,
+            err instanceof Error ? err.message : err
+          );
+          break;
         }
       }
 
-      if (!rawTranscript) {
+      if (!transcribeSucceeded && lastTranscribeErr) {
+        throw lastTranscribeErr;
+      }
+
+      const normalizedNoSpeech = rawTranscript
+        .replace(/[\s[\]().,!؟?:;-]/g, '')
+        .toUpperCase();
+      const hasSpokenLetters = /[A-Za-z\u0600-\u06FF]{2,}/.test(rawTranscript);
+
+      if (
+        !rawTranscript ||
+        !hasSpokenLetters ||
+        rawTranscript.includes('[NO_SPEECH]') ||
+        normalizedNoSpeech === 'NOSPEECH' ||
+        normalizedNoSpeech === 'SILENCE' ||
+        normalizedNoSpeech === 'BLANKAUDIO' ||
+        normalizedNoSpeech === 'INAUDIBLE'
+      ) {
         res.status(422).json({
+          noSpeech: true,
           error:
             uiLanguage === 'ar'
               ? 'تعذر سماع كلام واضح في التسجيل. يرجى التحدث بالقرب من الميكروفون وإعادة المحاولة.'
@@ -715,7 +758,8 @@ ${typeof liveDataContext === 'string' && liveDataContext.trim() ? `\n${liveDataC
         return;
       }
 
-      const classifyPrompt = `You are an NYC 311 Civic Intake AI. Analyze the following citizen spoken complaint transcript and return structured JSON.
+      const classifyPrompt = `You are an expert NYC 311 Bilingual Civic Intake AI.
+Analyze the following citizen spoken complaint transcript and return structured JSON.
 
 SPOKEN TRANSCRIPT:
 """
@@ -741,11 +785,32 @@ SEVERITY RULES:
 - Moderate: Quality-of-life or standard municipal service request (routine noise, trash pileup, minor parking, TLC complaint)
 
 INSTRUCTIONS:
-1. "transcript": Keep the citizen's complaint faithful and well-punctuated in the exact spoken language (Arabic or English). Fix obvious speech-to-text typos without inventing facts.
-2. "suggestedTitle": Write a crisp 4-9 word NYC 311 incident summary title in the same language as the transcript.
+1. "transcript": Keep the citizen's spoken complaint faithful and well-punctuated in the exact spoken language (Arabic/Egyptian or English) without translating or inventing details.
+2. "suggestedTitle": Concise 4-9 word civic incident title in the same language as the transcript.
 3. "category": Exact enum from the 11 categories above.
-4. "severity": Exact enum ("Critical", "High", or "Moderate").
-5. "detectedLanguage": "ar" if the transcript is primarily Arabic, otherwise "en".`;
+4. "primarySector": Exact enum from the 4 City Pulse sectors ("Water & Sewer", "Roads & Traffic", "Housing & Buildings", "Public Health & Environment").
+5. "nearestAgency": Exact municipal agency code ("DEP", "DOT", "DSNY", "HPD", "NYPD", "FDNY", "ConEd", "DPR", "TLC").
+6. "severity": Exact enum ("Critical", "High", or "Moderate").
+7. "detectedLanguage": "ar" if the transcript is primarily Arabic, otherwise "en".`;
+
+      const validPrimarySectors = [
+        'Water & Sewer',
+        'Roads & Traffic',
+        'Housing & Buildings',
+        'Public Health & Environment',
+      ] as const;
+
+      const validVoiceAgencies = [
+        'DEP',
+        'DOT',
+        'DSNY',
+        'HPD',
+        'NYPD',
+        'FDNY',
+        'ConEd',
+        'DPR',
+        'TLC',
+      ] as const;
 
       const classifySchema = {
         type: Type.OBJECT,
@@ -755,6 +820,14 @@ INSTRUCTIONS:
           category: {
             type: Type.STRING,
             enum: [...VALID_INCIDENT_CATEGORIES],
+          },
+          primarySector: {
+            type: Type.STRING,
+            enum: [...validPrimarySectors],
+          },
+          nearestAgency: {
+            type: Type.STRING,
+            enum: [...validVoiceAgencies],
           },
           severity: {
             type: Type.STRING,
@@ -769,18 +842,20 @@ INSTRUCTIONS:
           'transcript',
           'suggestedTitle',
           'category',
+          'primarySector',
+          'nearestAgency',
           'severity',
           'detectedLanguage',
         ],
       };
 
-      let structuredRaw = '';
-      let usedModel = 'gemini-4-hydrogen';
-
       const classifyModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+      let structuredRaw = '';
+      let usedModel: string = transcribeModel;
       let lastClassifyErr: unknown = null;
 
-      for (const model of classifyModels) {
+      for (let i = 0; i < classifyModels.length; i += 1) {
+        const model = classifyModels[i];
         try {
           const cfg: Record<string, unknown> = {
             responseMimeType: 'application/json',
@@ -795,19 +870,25 @@ INSTRUCTIONS:
               contents: classifyPrompt,
               config: cfg,
             }),
-            15000
+            20000
           );
           if (clsRes.text?.trim()) {
             structuredRaw = clsRes.text.trim();
-            usedModel = model;
+            usedModel = `${transcribeModel}+${model}`;
             break;
           }
-        } catch (clsErr: unknown) {
-          lastClassifyErr = clsErr;
-          const parsed = parseGeminiError(clsErr);
-          if (!parsed.isTransient) {
-            break;
+        } catch (err: unknown) {
+          lastClassifyErr = err;
+          const parsed = parseGeminiError(err);
+          const hasNext = i < classifyModels.length - 1;
+          if ((parsed.isTransient || parsed.isQuotaOrToolLimit) && hasNext) {
+            console.warn(
+              `[voice-complaint] Classify model ${model} unavailable, falling back to next model.`
+            );
+            continue;
           }
+          console.error(`[voice-complaint] Classify model ${model} failed:`, err);
+          break;
         }
       }
 
@@ -818,13 +899,38 @@ INSTRUCTIONS:
         throw new Error('Gemini returned an empty classification response.');
       }
 
-      const parsedJson = JSON.parse(structuredRaw) as {
+      let parsedJson: {
         transcript?: string;
         suggestedTitle?: string;
         category?: string;
+        primarySector?: string;
+        nearestAgency?: string;
         severity?: string;
         detectedLanguage?: string;
       };
+
+      try {
+        const cleanedJson = structuredRaw
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        parsedJson = JSON.parse(cleanedJson);
+      } catch (parseErr) {
+        console.error(
+          '[voice-complaint] JSON parse failed. Raw output:',
+          structuredRaw,
+          parseErr
+        );
+        res.status(502).json({
+          error:
+            uiLanguage === 'ar'
+              ? 'تعذر قراءة نتيجة التفريغ الصوتي. يرجى المحاولة مرة أخرى.'
+              : 'Could not parse voice transcription response. Please try again.',
+        });
+        return;
+      }
+
+      const finalTranscript = (parsedJson.transcript || rawTranscript).trim();
 
       const safeCategory = VALID_INCIDENT_CATEGORIES.includes(
         parsedJson.category as (typeof VALID_INCIDENT_CATEGORIES)[number]
@@ -832,13 +938,50 @@ INSTRUCTIONS:
         ? (parsedJson.category as (typeof VALID_INCIDENT_CATEGORIES)[number])
         : 'street_infrastructure';
 
+      const safePrimarySector = validPrimarySectors.includes(
+        parsedJson.primarySector as (typeof validPrimarySectors)[number]
+      )
+        ? (parsedJson.primarySector as (typeof validPrimarySectors)[number])
+        : safeCategory === 'flooded_manhole'
+        ? 'Water & Sewer'
+        : safeCategory === 'housing_heat' ||
+          safeCategory === 'gas_leak' ||
+          safeCategory === 'fire_smoke'
+        ? 'Housing & Buildings'
+        : safeCategory === 'sanitation' ||
+          safeCategory === 'noise_complaint' ||
+          safeCategory === 'park_hazards'
+        ? 'Public Health & Environment'
+        : 'Roads & Traffic';
+
+      const safeNearestAgency = validVoiceAgencies.includes(
+        parsedJson.nearestAgency as (typeof validVoiceAgencies)[number]
+      )
+        ? (parsedJson.nearestAgency as (typeof validVoiceAgencies)[number])
+        : safeCategory === 'flooded_manhole'
+        ? 'DEP'
+        : safeCategory === 'housing_heat'
+        ? 'HPD'
+        : safeCategory === 'sanitation'
+        ? 'DSNY'
+        : safeCategory === 'fire_smoke' || safeCategory === 'gas_leak'
+        ? 'FDNY'
+        : safeCategory === 'electrical_wire'
+        ? 'ConEd'
+        : safeCategory === 'park_hazards'
+        ? 'DPR'
+        : safeCategory === 'taxi_tlc'
+        ? 'TLC'
+        : safeCategory === 'illegal_parking' || safeCategory === 'noise_complaint'
+        ? 'NYPD'
+        : 'DOT';
+
       const safeSeverity = VALID_SEVERITIES.includes(
         parsedJson.severity as (typeof VALID_SEVERITIES)[number]
       )
         ? (parsedJson.severity as (typeof VALID_SEVERITIES)[number])
         : 'Moderate';
 
-      const finalTranscript = (parsedJson.transcript || rawTranscript).trim();
       const hasArabicChars = /[\u0600-\u06FF]/.test(finalTranscript);
       const safeLang: 'ar' | 'en' =
         parsedJson.detectedLanguage === 'ar' ||
@@ -850,6 +993,8 @@ INSTRUCTIONS:
         transcript: finalTranscript,
         suggestedTitle: (parsedJson.suggestedTitle || '').trim(),
         category: safeCategory,
+        primarySector: safePrimarySector,
+        nearestAgency: safeNearestAgency,
         severity: safeSeverity,
         detectedLanguage: safeLang,
         model: usedModel,
@@ -859,6 +1004,324 @@ INSTRUCTIONS:
       const parsed = parseGeminiError(err);
       res.status(parsed.status).json({ error: parsed.message });
     }
+  });
+
+  // Shared AI Instant Photo Report (Computer Vision) handler using the same server-side Gemini client as Ask City Pulse AI
+  const handlePhotoReportRequest = async (
+    req: express.Request,
+    res: express.Response
+  ) => {
+    try {
+      const {
+        imageBase64,
+        mimeType = 'image/jpeg',
+        language = 'en',
+      } = req.body ?? {};
+
+      if (typeof imageBase64 !== 'string' || imageBase64.trim().length < 64) {
+        res.status(400).json({
+          error:
+            language === 'ar'
+              ? 'يرجى رفع أو التقاط صورة صالحة لتحليلها بالذكاء الاصطناعي.'
+              : 'Please upload or capture a valid photo for AI vision analysis.',
+        });
+        return;
+      }
+
+      const rawBase64 = imageBase64.includes('base64,')
+        ? imageBase64.split('base64,')[1].trim()
+        : imageBase64.trim();
+
+      const cleanMimeType =
+        typeof mimeType === 'string' && mimeType.startsWith('image/')
+          ? mimeType.split(';')[0].trim()
+          : 'image/jpeg';
+
+      const ai = getGeminiClient();
+
+      const validComplaintTypes = [
+        'Illegal Parking',
+        'Blocked Driveway',
+        'Heat/Hot Water',
+        'Noise - Residential',
+        'Noise - Street/Sidewalk',
+        'Snow Or Ice',
+        'Street Condition / Pothole',
+        'Unsanitary Condition',
+        'Downed Electrical Wire',
+        'Flooded Open Manhole',
+        'Natural Gas Odor / Leak',
+        'Fire / Smoke Safety Hazard',
+        'Park Tree / Playground Hazard',
+        'Taxi / For-Hire Vehicle Complaint',
+      ] as const;
+
+      const validServiceSectors = [
+        'Roads & Traffic',
+        'Housing & Buildings',
+        'Public Health & Environment',
+        'Utilities & Infrastructure',
+        'Emergency & Public Safety',
+        'Parks & Recreation',
+        'Transit & For-Hire (TLC)',
+      ] as const;
+
+      const validAgencyCodes = [
+        'DEP',
+        'DOT',
+        'DSNY',
+        'HPD',
+        'NYPD',
+        'FDNY',
+        'ConEd',
+        'DPR',
+        'TLC',
+      ] as const;
+
+      const validPhotoSeverities = ['Low', 'Moderate', 'High', 'Critical'] as const;
+
+      const langDirective =
+        language === 'ar'
+          ? 'Write incidentTitle, additionalDetails, and confidenceNote in clear Arabic. Keep enum fields in exact English.'
+          : 'Write incidentTitle, additionalDetails, and confidenceNote in crisp NYC 311 English.';
+
+      const visionPrompt = `Classify this NYC 311 street photo strictly using the schema enums.
+Mappings:
+- Open manhole/sewer/flood/water leak -> Flooded Open Manhole | flooded_manhole | Utilities & Infrastructure | DEP
+- Fire/smoke/flames -> Fire / Smoke Safety Hazard | fire_smoke | Emergency & Public Safety | FDNY
+- Downed/sparking power wire -> Downed Electrical Wire | electrical_wire | Utilities & Infrastructure | ConEd
+- Gas pipe leak -> Natural Gas Odor / Leak | gas_leak | Emergency & Public Safety | FDNY
+- Pothole/damaged road/sidewalk/signal -> Street Condition / Pothole | street_infrastructure | Roads & Traffic | DOT
+- Snow/ice hazard -> Snow Or Ice | street_infrastructure | Roads & Traffic | DSNY
+- Trash/dumping/unsanitary/rodents -> Unsanitary Condition | sanitation | Public Health & Environment | DSNY
+- Illegal parking/blocked hydrant -> Illegal Parking | illegal_parking | Roads & Traffic | NYPD
+- Blocked driveway -> Blocked Driveway | illegal_parking | Roads & Traffic | NYPD
+- Building heat/water/boiler/mold -> Heat/Hot Water | housing_heat | Housing & Buildings | HPD
+- Fallen tree/park hazard -> Park Tree / Playground Hazard | park_hazards | Parks & Recreation | DPR
+- Taxi/FHV issue -> Taxi / For-Hire Vehicle Complaint | taxi_tlc | Transit & For-Hire (TLC) | TLC
+
+Rules:
+- ${langDirective}
+- incidentTitle: concise 1-line summary (4-8 words).
+- additionalDetails: exactly 2 clear sentences describing visible hazard and safety impact.
+- confidenceScore: integer 0-100 reflecting visual certainty (below 65 if blurry/unclear/non-civic).
+- isCivicHazard: false if the image does not show a civic/street/building issue.`;
+
+      const visionSchema = {
+        type: Type.OBJECT,
+        properties: {
+          complaintType: {
+            type: Type.STRING,
+            enum: [...validComplaintTypes],
+          },
+          category: {
+            type: Type.STRING,
+            enum: [...VALID_INCIDENT_CATEGORIES],
+          },
+          serviceSector: {
+            type: Type.STRING,
+            enum: [...validServiceSectors],
+          },
+          responsibleAgency: {
+            type: Type.STRING,
+            enum: [...validAgencyCodes],
+          },
+          severity: {
+            type: Type.STRING,
+            enum: [...validPhotoSeverities],
+          },
+          confidenceScore: { type: Type.INTEGER },
+          isCivicHazard: { type: Type.BOOLEAN },
+          incidentTitle: { type: Type.STRING },
+          additionalDetails: { type: Type.STRING },
+          confidenceNote: { type: Type.STRING },
+        },
+        required: [
+          'complaintType',
+          'category',
+          'serviceSector',
+          'responsibleAgency',
+          'severity',
+          'confidenceScore',
+          'isCivicHazard',
+          'incidentTitle',
+          'additionalDetails',
+          'confidenceNote',
+        ],
+      };
+
+      const imagePart = {
+        inlineData: {
+          mimeType: cleanMimeType,
+          data: rawBase64,
+        },
+      };
+
+      // Prioritize Gemini 4 Hydrogen Vision with strict JSON schema + resilient flash-lite fallback (with transient retry)
+      const visionModels = [
+        { name: 'gemini-4-hydrogen', timeoutMs: 22000 },
+        { name: 'gemini-3.1-flash-lite', timeoutMs: 22000 },
+        { name: 'gemini-4-hydrogen', timeoutMs: 22000, delayBeforeMs: 1200 },
+      ] as const;
+      let structuredRaw = '';
+      let usedModel: string = 'gemini-4-hydrogen';
+      let lastErr: unknown = null;
+
+      for (let i = 0; i < visionModels.length; i += 1) {
+        const entry = visionModels[i];
+        const { name: model, timeoutMs } = entry;
+        if ('delayBeforeMs' in entry && entry.delayBeforeMs) {
+          await sleep(entry.delayBeforeMs);
+        }
+        try {
+          const cfg: Record<string, unknown> = {
+            responseMimeType: 'application/json',
+            responseSchema: visionSchema,
+          };
+          if (model === 'gemini-4-hydrogen') {
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+          }
+          const visionRes = await withTimeout(
+            ai.models.generateContent({
+              model,
+              contents: { parts: [imagePart, { text: visionPrompt }] },
+              config: cfg,
+            }),
+            timeoutMs
+          );
+          if (visionRes.text?.trim()) {
+            structuredRaw = visionRes.text.trim();
+            usedModel = model;
+            break;
+          }
+        } catch (err: unknown) {
+          lastErr = err;
+          const parsed = parseGeminiError(err);
+          const rawMsg = err instanceof Error ? err.message.toUpperCase() : '';
+          const canFallback =
+            parsed.isTransient ||
+            parsed.isQuotaOrToolLimit ||
+            parsed.status === 404 ||
+            rawMsg.includes('NOT_FOUND');
+          const hasNext = i < visionModels.length - 1;
+          if (canFallback && hasNext) {
+            console.warn(
+              `[photo-report] Model ${model} unavailable, falling back to next attempt.`
+            );
+            continue;
+          }
+          console.error(
+            `[photo-report] Model ${model} failed:`,
+            err instanceof Error ? err.message : err
+          );
+          break;
+        }
+      }
+
+      if (!structuredRaw) {
+        if (lastErr) {
+          throw lastErr;
+        }
+        throw new Error('Gemini vision returned an empty classification response.');
+      }
+
+      let parsedJson: {
+        complaintType?: string;
+        category?: string;
+        serviceSector?: string;
+        responsibleAgency?: string;
+        severity?: string;
+        confidenceScore?: number;
+        isCivicHazard?: boolean;
+        incidentTitle?: string;
+        additionalDetails?: string;
+        confidenceNote?: string;
+      };
+
+      try {
+        const cleanedJson = structuredRaw
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        parsedJson = JSON.parse(cleanedJson);
+      } catch (parseErr) {
+        console.error('[photo-report] JSON parse failure. Raw model output:', structuredRaw, parseErr);
+        res.status(502).json({
+          error: 'Gemini returned an unreadable JSON format. Please try another photo.',
+        });
+        return;
+      }
+
+      const safeCategory = VALID_INCIDENT_CATEGORIES.includes(
+        parsedJson.category as (typeof VALID_INCIDENT_CATEGORIES)[number]
+      )
+        ? (parsedJson.category as (typeof VALID_INCIDENT_CATEGORIES)[number])
+        : 'street_infrastructure';
+
+      const safeComplaintType = validComplaintTypes.includes(
+        parsedJson.complaintType as (typeof validComplaintTypes)[number]
+      )
+        ? parsedJson.complaintType!
+        : 'Street Condition / Pothole';
+
+      const safeServiceSector = validServiceSectors.includes(
+        parsedJson.serviceSector as (typeof validServiceSectors)[number]
+      )
+        ? parsedJson.serviceSector!
+        : 'Roads & Traffic';
+
+      const safeAgency = validAgencyCodes.includes(
+        parsedJson.responsibleAgency as (typeof validAgencyCodes)[number]
+      )
+        ? parsedJson.responsibleAgency!
+        : 'DOT';
+
+      const safeSeverity = validPhotoSeverities.includes(
+        parsedJson.severity as (typeof validPhotoSeverities)[number]
+      )
+        ? (parsedJson.severity as (typeof validPhotoSeverities)[number])
+        : 'High';
+
+      const rawConfidence = Number(parsedJson.confidenceScore);
+      const safeConfidence = Number.isFinite(rawConfidence)
+        ? Math.max(0, Math.min(100, Math.round(rawConfidence)))
+        : 75;
+
+      const safeIsCivicHazard =
+        typeof parsedJson.isCivicHazard === 'boolean'
+          ? parsedJson.isCivicHazard
+          : safeConfidence >= 55;
+
+      res.json({
+        complaintType: safeComplaintType,
+        category: safeCategory,
+        serviceSector: safeServiceSector,
+        responsibleAgency: safeAgency,
+        severity: safeSeverity,
+        confidenceScore: safeConfidence,
+        isCivicHazard: safeIsCivicHazard,
+        incidentTitle:
+          (parsedJson.incidentTitle || '').trim() || safeComplaintType,
+        additionalDetails:
+          (parsedJson.additionalDetails || '').trim() ||
+          'Civic street hazard detected via AI photo inspection. Field crew verification is recommended before dispatch.',
+        confidenceNote: (parsedJson.confidenceNote || '').trim(),
+        model: usedModel,
+      });
+    } catch (err: unknown) {
+      console.error('Gemini photo report error:', err);
+      const parsed = parseGeminiError(err);
+      res.status(parsed.status).json({ error: parsed.message });
+    }
+  };
+
+  app.post('/api/gemini/photo-report', handlePhotoReportRequest);
+
+  // Guarantee /api/* never falls through to SPA index.html with HTTP 200
+  app.all('/api/*', (req, res) => {
+    res.status(404).json({
+      error: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+    });
   });
 
   if (!IS_PROD) {

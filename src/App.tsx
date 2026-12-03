@@ -12,6 +12,7 @@ import { INITIAL_BADGES } from './data/nycData';
 import { CityDataProvider, useCityData } from './context/CityDataContext';
 import { TopNav } from './components/TopNav';
 import { FloatingCopilotDrawer } from './components/FloatingCopilotDrawer';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomePage } from './pages/HomePage';
 import { CityExplorerPage } from './pages/CityExplorerPage';
 import { CitizenPortalPage } from './pages/CitizenPortalPage';
@@ -285,6 +286,11 @@ function AppContent() {
       />
 
       <main>
+        <ErrorBoundary
+          key={`${activeRole}-${activePage}`}
+          language={theme.language}
+          sectionLabel={activePage}
+        >
         {/* ================= CITIZEN ROLE PAGES ================= */}
         {activeRole === 'citizen' && activePage === 'home' && (
           <HomePage
@@ -404,9 +410,11 @@ function AppContent() {
             tickets={tickets}
           />
         )}
+        </ErrorBoundary>
       </main>
 
-      <FloatingCopilotDrawer
+      <ErrorBoundary language={theme.language} sectionLabel="City Pulse AI Assistant">
+        <FloatingCopilotDrawer
         language={theme.language}
         activeRole={activeRole}
         activePage={activePage}
@@ -415,6 +423,7 @@ function AppContent() {
         badges={badges}
         onNavigate={handleNavigate}
       />
+      </ErrorBoundary>
     </div>
   );
 
@@ -436,8 +445,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <CityDataProvider>
-      <AppContent />
-    </CityDataProvider>
+    <ErrorBoundary sectionLabel="City Pulse Application">
+      <CityDataProvider>
+        <AppContent />
+      </CityDataProvider>
+    </ErrorBoundary>
   );
 }

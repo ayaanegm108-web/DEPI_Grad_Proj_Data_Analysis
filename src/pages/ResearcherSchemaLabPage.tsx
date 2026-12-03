@@ -51,13 +51,13 @@ const STAR_SCHEMA_TABLES: Record<SchemaTableId, StarTableDef> = {
   fact_311_requests: {
     id: 'fact_311_requests',
     role: 'FACT',
-    rowCount: '1,234,812 cleaned rows',
+    rowCount: '928,384 verified rows',
     titleEn: 'fact_311_requests',
     titleAr: 'جدول الحقائق (fact_311_requests)',
     summaryEn:
       'Central transactional fact table capturing every deduplicated NYC 311 service request across 2021–2026 with precomputed SLA wait hours and WGS84 geospatial pins.',
     summaryAr:
-      'جدول الحقائق المركزي الذي يضم 1.23M+ سجل بلاغ 311 نظيف وموحّد عبر الأعوام 2021–2026 مع ساعات الانتظار المحسوبة وإحداثيات WGS84.',
+      'جدول الحقائق المركزي الذي يضم 928,384 سجل موثق (أكثر من 900 ألف بلاغ 311) عبر الأعوام 2021–2026 مع ساعات الانتظار المحسوبة وإحداثيات WGS84.',
     joinKey: 'unique_key (PK)',
     columns: [
       { name: 'unique_key', keyType: 'PK', dataType: 'BIGINT', nullable: false, rule: 'Official NYC Open Data 311 identifier (deduplicated)' },
@@ -205,7 +205,7 @@ const PIPELINE_STAGES = [
       'Automated daily workflow validates schema contracts, drops malformed coordinates outside NYC bounds, and writes partitioned Parquet/CSV snapshots.',
     detailAr:
       'سير عمل يومي مؤتمت يتحقق من صحة المخطط ويزيل الإحداثيات الخاطئة ويولّد لقطات بيانات نظيفة.',
-    snippet: `on:\n  schedule:\n    - cron: '0 3 * * *'\njobs:\n  etl_nyc311: python scripts/validate_and_clean_311.py --min-rows 1230000`,
+    snippet: `on:\n  schedule:\n    - cron: '0 3 * * *'\njobs:\n  etl_nyc311: python scripts/validate_and_clean_311.py --min-rows 928384`,
   },
   {
     id: 'power-query',
@@ -226,9 +226,9 @@ const PIPELINE_STAGES = [
     titleAr: 'نموذج النجمة (Star Schema)',
     tech: '1 Fact + 4 Dimensions',
     detailEn:
-      '1.23M+ cleaned fact rows compressed via VertiPaq columnar storage with single-direction 1:* filters from 4 conformed dimensions.',
+      '928,384 Verified Records compressed via VertiPaq columnar storage with single-direction 1:* filters from 4 conformed dimensions.',
     detailAr:
-      'أكثر من 1.23 مليون سجل مضغوط في جدول حقائق مركزي مرتبط بـ 4 جداول أبعاد بعلاقات 1:*.',
+      '928,384 سجل موثق (أكثر من 900 ألف بلاغ) مضغوط في جدول حقائق مركزي مرتبط بـ 4 جداول أبعاد بعلاقات 1:*.',
     snippet: `fact_311_requests[borough_sk] *--> 1 dim_borough[borough_sk]\nfact_311_requests[date_time_sk] *--> 1 dim_date_time[date_time_sk]`,
   },
 ];
@@ -312,7 +312,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
     const filename = 'citypulse_nyc311_fact_sample.json';
     const payload = {
       dataset: 'NYC 311 Star Schema Fact Sample',
-      cleaned_corpus_rows: 1234812,
+      cleaned_corpus_rows: 928384,
       exported_at: new Date().toISOString(),
       schema: 'fact_311_requests',
       records: tickets.map((tk) => ({
@@ -370,7 +370,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
       JSON.stringify(
         {
           model: 'NYC 311 Civic Intelligence Star Schema',
-          cleaned_records: 1234812,
+          cleaned_records: 928384,
           pipeline: 'NYC Open Data Socrata API -> GitHub Actions ETL -> Power Query (M) -> Power BI',
           tables: STAR_SCHEMA_TABLES,
         },
@@ -396,8 +396,8 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
         <div>
           <p className="text-xs font-medium text-[#059669] dark:text-[#10B981]">
             {isAr
-              ? 'مختبر هندسة البيانات · 1.23M+ سجل نظيف · 1 جدول حقائق + 4 أبعاد'
-              : 'Data Engineering & Modeling Lab · 1.23M+ Cleaned Records · 1 Fact + 4 Dimensions'}
+              ? 'مختبر هندسة البيانات · 928,384 سجل موثق · 1 جدول حقائق + 4 أبعاد'
+              : 'Data Engineering & Modeling Lab · 928,384 Verified Records · 1 Fact + 4 Dimensions'}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
             {isAr ? 'مختبر البيانات ومخطط Star Schema' : 'Dataset & Star Schema Lab'}
@@ -487,7 +487,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
                 FACT TABLE
               </span>
               <span className="text-slate-500 dark:text-slate-400">
-                1,234,812 rows
+                928,384 rows
               </span>
             </div>
             <div className="mt-1 text-sm font-bold font-mono-tabular text-[#0F172A] dark:text-white">
@@ -629,8 +629,8 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isAr
-                  ? 'اضغط على أي مرحلة لعرض مواصفات التحويل والتنظيف المطبّقة على 1.23M+ سجل.'
-                  : 'Select any ETL stage to inspect transformation specs applied across the 1.23M+ corpus.'}
+                  ? 'اضغط على أي مرحلة لعرض مواصفات التحويل والتنظيف المطبّقة على 928,384 سجل موثق.'
+                  : 'Select any ETL stage to inspect transformation specs applied across the 928,384 Verified Records corpus.'}
               </p>
             </div>
           </div>

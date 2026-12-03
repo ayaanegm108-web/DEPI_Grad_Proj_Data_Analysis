@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   BarChart2,
   BarChart3,
   Info,
@@ -7,16 +8,19 @@ import {
   Maximize2,
   Minimize2,
   Radio,
+  ShieldAlert,
 } from 'lucide-react';
 import { Language } from '../types';
 import { TRANSLATIONS } from '../i18n';
 
-export type PowerBiDashboardMode = 'live' | 'hist';
+export type PowerBiDashboardMode = 'live' | 'hist' | 'agency' | 'temporal';
 
 export const POWERBI_DASHBOARDS: Record<
   PowerBiDashboardMode,
   {
     url: string;
+    directUrl: string;
+    tier: 'citizen' | 'official';
     labelAr: string;
     labelEn: string;
     descAr: string;
@@ -25,8 +29,11 @@ export const POWERBI_DASHBOARDS: Record<
 > = {
   live: {
     url: 'https://app.powerbi.com/reportEmbed?reportId=bb4e097f-f447-4f58-ab86-4e659abb9bd0&autoAuth=true&pageName=53be7901702a7c4c9e90&navContentPaneEnabled=false&filterPaneEnabled=false',
-    labelAr: 'البلاغات المباشرة (عرض تجريبي حي)',
-    labelEn: 'Live Reports (Real-Time Demo)',
+    directUrl:
+      'https://app.powerbi.com/groups/me/reports/bb4e097f-f447-4f58-ab86-4e659abb9bd0/53be7901702a7c4c9e90?experience=power-bi',
+    tier: 'citizen',
+    labelAr: 'البلاغات المباشرة (Web Live)',
+    labelEn: 'Web Live (Real-Time Feed)',
     descAr:
       'عرض تفاعلي مباشر للبلاغات الواردة حديثاً عبر بوابة المواطنين على الويب.',
     descEn:
@@ -34,12 +41,39 @@ export const POWERBI_DASHBOARDS: Record<
   },
   hist: {
     url: 'https://app.powerbi.com/reportEmbed?reportId=bb4e097f-f447-4f58-ab86-4e659abb9bd0&autoAuth=true&pageName=ad3fe84405ba1fb98a43&navContentPaneEnabled=false&filterPaneEnabled=false',
-    labelAr: 'التحليل التاريخي الشامل (البيانات الأصلية)',
-    labelEn: 'Comprehensive Historical Analysis (Original Dataset)',
+    directUrl:
+      'https://app.powerbi.com/groups/me/reports/bb4e097f-f447-4f58-ab86-4e659abb9bd0/ad3fe84405ba1fb98a43?experience=power-bi',
+    tier: 'citizen',
+    labelAr: 'النظرة العامة (Overview)',
+    labelEn: 'Overview (Historical Dataset)',
     descAr:
-      'تحليل البيانات التاريخية الأصلية لمدينة نيويورك (أكثر من 618 ألف سجل موثق).',
+      'تحليل البيانات التاريخية الأصلية لمدينة نيويورك (928,384 سجل موثق — أكثر من 900 ألف بلاغ).',
     descEn:
-      'Comprehensive historical analysis of original NYC 311 data (over 618K validated records).',
+      'Comprehensive historical analysis of original NYC 311 data (928,384 Verified Records).',
+  },
+  agency: {
+    url: 'https://app.powerbi.com/reportEmbed?reportId=bb4e097f-f447-4f58-ab86-4e659abb9bd0&autoAuth=true&pageName=b87c0a72811a873cbf6d&navContentPaneEnabled=false&filterPaneEnabled=false',
+    directUrl:
+      'https://app.powerbi.com/groups/me/reports/bb4e097f-f447-4f58-ab86-4e659abb9bd0/b87c0a72811a873cbf6d?experience=power-bi',
+    tier: 'official',
+    labelAr: 'أداء الجهات والـ SLA',
+    labelEn: 'Agency & SLA Performance',
+    descAr:
+      'لوحة تنفيذية للمسؤولين: مقارنة أداء الجهات الحكومية، الامتثال لـ 85% SLA، والتذاكر المتأخرة.',
+    descEn:
+      'Executive Official View: Agency resolution leaderboard, 85% SLA compliance gauge, and overdue tickets.',
+  },
+  temporal: {
+    url: 'https://app.powerbi.com/reportEmbed?reportId=bb4e097f-f447-4f58-ab86-4e659abb9bd0&autoAuth=true&pageName=50291cd32ed17c52f304&navContentPaneEnabled=false&filterPaneEnabled=false',
+    directUrl:
+      'https://app.powerbi.com/groups/me/reports/bb4e097f-f447-4f58-ab86-4e659abb9bd0/50291cd32ed17c52f304?experience=power-bi',
+    tier: 'official',
+    labelAr: 'الاتجاهات الزمنية والتنبؤ',
+    labelEn: 'Temporal & Trend Analytics',
+    descAr:
+      'لوحة تنفيذية للمسؤولين: تحليل الذروة الشهرية وأيام الأسبوع وتوزيع البلاغات على الأحياء الخمسة.',
+    descEn:
+      'Executive Official View: Monthly volume trajectory, day-of-week distribution, and borough breakdown.',
   },
 };
 
@@ -84,10 +118,15 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const embedSectionRef = useRef<HTMLElement | null>(null);
 
+  useEffect(() => {
+    if (isCitizenMode && (dashboardMode === 'agency' || dashboardMode === 'temporal')) {
+      setDashboardMode('live');
+    }
+  }, [isCitizenMode, dashboardMode]);
+
   const isCustomOverride =
     Boolean(customEmbedUrl) &&
-    customEmbedUrl !== POWERBI_DASHBOARDS.live.url &&
-    customEmbedUrl !== POWERBI_DASHBOARDS.hist.url;
+    !Object.values(POWERBI_DASHBOARDS).some((d) => d.url === customEmbedUrl);
 
   const activeDashboard = POWERBI_DASHBOARDS[dashboardMode];
   const activeUrl = ensureEdgeToEdgePowerBiUrl(
@@ -96,8 +135,8 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
 
   useEffect(() => {
     setIsLoaded(false);
-    onActiveUrlChange?.(activeUrl);
-  }, [activeUrl, onActiveUrlChange]);
+    onActiveUrlChange?.(activeDashboard.directUrl || activeUrl);
+  }, [activeUrl, activeDashboard.directUrl, onActiveUrlChange]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -136,14 +175,10 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
         setIsFullscreen(true);
         return;
       } catch {
-        // Fallback to viewport-overlay fullscreen if iframe/sandbox restricts native Fullscreen API
+        // fallback
       }
     }
     setIsFullscreen(true);
-  };
-
-  const handleSwitchDashboard = (mode: PowerBiDashboardMode) => {
-    setDashboardMode(mode);
   };
 
   return (
@@ -156,7 +191,6 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
           : 'w-full max-w-[1400px] mx-auto space-y-3'
       }
     >
-      {/* Minimal Dark-Themed Header Bar + Mode Switcher */}
       <div className="w-full rounded-xl bg-[#0F172A] border border-slate-800 shadow-lg shadow-slate-950/25 overflow-hidden shrink-0">
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 bg-[#0F172A] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 min-w-0">
@@ -166,19 +200,24 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
               </span>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm sm:text-base font-bold tracking-tight text-white">
-                  {isAr ? 'لوحة تحليلات City Pulse الحية' : 'Live City Pulse Analytics'}
+                  {isCitizenMode
+                    ? isAr
+                      ? 'لوحات شفافية المواطن (City Pulse)'
+                      : 'Citizen Transparency Dashboards'
+                    : isAr
+                    ? 'لوحة تحليلات City Pulse التنفيذية (4 صفحات)'
+                    : 'Executive City Pulse Analytics (4 Dashboards)'}
                 </h2>
               </div>
             </div>
 
-            {/* Authentication Helper Note (hidden for Citizens to keep UI clean) */}
             {!isCitizenMode && (
               <div className="inline-flex items-start sm:items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1E293B]/70 border border-[#38BDF8]/20 text-[11px] leading-snug text-slate-300">
                 <Info className="w-3.5 h-3.5 text-[#38BDF8] shrink-0 mt-0.5 sm:mt-0" />
                 <span>
                   {isAr
-                    ? 'سجّل الدخول بحساب Microsoft المؤسسي المصرح به عند الطلب لعرض البيانات التفاعلية المباشرة.'
-                    : 'Sign in with an authorized organizational Microsoft account if prompted to view live interactive data.'}
+                    ? 'متاح للمسؤولين: جميع لوحات Power BI الأربعة (التنفيذية + العامة).'
+                    : 'Official Workspace: All 4 Power BI dashboards unlocked.'}
                 </span>
               </div>
             )}
@@ -209,15 +248,14 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
           </div>
         </div>
 
-        {/* Dashboard Mode Switcher Buttons & Dynamic Description */}
         {!isCustomOverride && (
           <div className="px-4 sm:px-5 py-3.5 bg-[#0B1120] space-y-2.5">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 id="btn-live"
                 type="button"
-                onClick={() => handleSwitchDashboard('live')}
-                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                onClick={() => setDashboardMode('live')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   dashboardMode === 'live'
                     ? 'bg-[#10B981] text-white shadow-md shadow-emerald-950/50 border border-[#10B981]'
                     : 'bg-[#1E293B] text-[#CBD5E1] border border-[#334155] hover:bg-[#273549] hover:text-white'
@@ -234,8 +272,8 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
               <button
                 id="btn-hist"
                 type="button"
-                onClick={() => handleSwitchDashboard('hist')}
-                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                onClick={() => setDashboardMode('hist')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                   dashboardMode === 'hist'
                     ? 'bg-[#10B981] text-white shadow-md shadow-emerald-950/50 border border-[#10B981]'
                     : 'bg-[#1E293B] text-[#CBD5E1] border border-[#334155] hover:bg-[#273549] hover:text-white'
@@ -248,25 +286,77 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
                 />
                 <span>{t.historicalAnalysisBtn}</span>
               </button>
+
+              {!isCitizenMode && (
+                <button
+                  id="btn-agency"
+                  type="button"
+                  onClick={() => setDashboardMode('agency')}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                    dashboardMode === 'agency'
+                      ? 'bg-[#0284C7] text-white shadow-md shadow-sky-950/50 border border-[#38BDF8]'
+                      : 'bg-[#1E293B] text-[#CBD5E1] border border-[#334155] hover:bg-[#273549] hover:text-white'
+                  }`}
+                >
+                  <ShieldAlert
+                    className={`w-4 h-4 shrink-0 ${
+                      dashboardMode === 'agency' ? 'text-white' : 'text-amber-400'
+                    }`}
+                  />
+                  <span>
+                    {isAr
+                      ? POWERBI_DASHBOARDS.agency.labelAr
+                      : POWERBI_DASHBOARDS.agency.labelEn}
+                  </span>
+                </button>
+              )}
+
+              {!isCitizenMode && (
+                <button
+                  id="btn-temporal"
+                  type="button"
+                  onClick={() => setDashboardMode('temporal')}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                    dashboardMode === 'temporal'
+                      ? 'bg-[#0284C7] text-white shadow-md shadow-sky-950/50 border border-[#38BDF8]'
+                      : 'bg-[#1E293B] text-[#CBD5E1] border border-[#334155] hover:bg-[#273549] hover:text-white'
+                  }`}
+                >
+                  <Activity
+                    className={`w-4 h-4 shrink-0 ${
+                      dashboardMode === 'temporal' ? 'text-white' : 'text-teal-400'
+                    }`}
+                  />
+                  <span>
+                    {isAr
+                      ? POWERBI_DASHBOARDS.temporal.labelAr
+                      : POWERBI_DASHBOARDS.temporal.labelEn}
+                  </span>
+                </button>
+              )}
             </div>
 
             <p
               id="dashboard-desc"
               className="text-xs sm:text-sm text-[#94A3B8] leading-relaxed"
             >
-              {dashboardMode === 'live' ? t.liveReportsDesc : t.historicalAnalysisDesc}
+              {dashboardMode === 'live'
+                ? t.liveReportsDesc
+                : dashboardMode === 'hist'
+                ? t.historicalAnalysisDesc
+                : isAr
+                ? activeDashboard.descAr
+                : activeDashboard.descEn}
             </p>
           </div>
         )}
       </div>
 
-      {/* Strict 16:9 Responsive Edge-to-Edge Power BI Container (or flex-1 in Full-Screen) */}
       <div
         className={`relative w-full mx-auto rounded-xl overflow-hidden bg-[#0B1120] border border-slate-800 ${
           isFullscreen ? 'flex-1 min-h-0' : 'max-w-[1400px] aspect-video'
         }`}
       >
-        {/* Loading Skeleton & Sky-Blue Spinner Behind Iframe */}
         <div
           aria-hidden={isLoaded}
           className={`absolute inset-0 z-0 flex flex-col justify-between p-5 sm:p-6 bg-[#0B1120] transition-opacity duration-500 ${
@@ -289,12 +379,8 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
             <div className="space-y-1">
               <p className="text-xs sm:text-sm font-semibold text-white">
                 {isAr
-                  ? dashboardMode === 'live'
-                    ? 'جارٍ تحميل لوحة البلاغات المباشرة...'
-                    : 'جارٍ تحميل التحليل التاريخي الشامل...'
-                  : dashboardMode === 'live'
-                  ? 'Loading Live Citizen Reports Dashboard...'
-                  : 'Loading Comprehensive Historical Analysis...'}
+                  ? `جارٍ تحميل ${activeDashboard.labelAr}...`
+                  : `Loading ${activeDashboard.labelEn}...`}
               </p>
               <p className="text-[11px] text-slate-400">
                 {isAr
@@ -310,7 +396,6 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
           </div>
         </div>
 
-        {/* Edge-to-Edge Embedded Power BI Interactive Iframe */}
         <iframe
           id="pbi-frame"
           title="City Pulse - Power BI Analytics Dashboard"

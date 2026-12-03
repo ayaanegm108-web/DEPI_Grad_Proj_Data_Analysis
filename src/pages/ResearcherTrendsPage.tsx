@@ -283,8 +283,8 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
         <div>
           <p className="text-xs font-medium text-[#059669] dark:text-[#10B981]">
             {isAr
-              ? 'مساحة عمل الباحث الأكاديمي · 1.23M+ سجل NYC 311 نظيف (2021–2026)'
-              : 'Academic Urban Analytics Lab · 1.23M+ Cleaned NYC 311 Longitudinal Records (2021–2026)'}
+              ? 'مساحة عمل الباحث الأكاديمي · 928,384 سجل موثق — أكثر من 900 ألف بلاغ (2021–2026)'
+              : 'Academic Urban Analytics Lab · 928,384 Verified Records (2021–2026)'}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
             {isAr ? 'مستكشف البيانات والأنماط الزمنية' : 'Data Explorer & Trends'}

@@ -40,9 +40,59 @@ interface ExtendedChatMessage extends ChatMessage {
   notice?: string;
 }
 
+const CITY_PULSE_ANALYTICS_KNOWLEDGE_BASE = `CITY PULSE MUNICIPAL ANALYTICS KNOWLEDGE BASE (928,384 VERIFIED NYC 311 RECORDS · 4 SECTORS):
+- Corpus Scope: 928,384 Verified Records from NYC 311 structured across 4 municipal sectors:
+  1) Roads & Traffic (334,218 records · 36.0% · DOT/NYPD Traffic · Illegal Parking, Blocked Driveway, Potholes, Signals · 5.4 hrs median triage / 148 hrs avg closure)
+  2) Housing & Buildings (250,664 records · 27.0% · HPD/DOB/FDNY · Heat/Hot Water, Boiler/Plumbing, Structural/Fire Safety · 4.8 hrs median triage / 196 hrs avg closure)
+  3) Public Health & Environment (213,528 records · 23.0% · DSNY/DOHMH/NYPD/DPR · Noise, Unsanitary Conditions, Illegal Dumping, Rodents · 6.2 hrs median triage / 164 hrs avg closure)
+  4) Water & Sewer (129,974 records · 14.0% · DEP/ConEd · Flooded Manholes, Catch Basins, Water Mains, Sewer Backups · 3.6 hrs median triage / 178 hrs avg closure)
+- Five-Borough Hotspots & Backlog (Total = 928,384 Verified Records):
+  * Brooklyn: 279,855 records (30.1%) · ~15,112 open backlog (HIGHEST BACKLOG) · 94.6% closure · 174.2 hrs avg wait · 91.6% SLA · Equity 92.8/100
+  * Queens: 232,522 records (25.0%) · ~13,254 open backlog (#2) · 94.3% closure · 181.5 hrs avg wait (LONGEST WAIT) · 89.8% SLA · Equity 91.5/100
+  * Manhattan: 187,066 records (20.2%) · ~8,231 open backlog · 95.6% closure · 149.8 hrs avg wait (FASTEST SLA) · 95.1% SLA · Equity 96.4/100
+  * The Bronx: 176,037 records (19.0%) · ~9,330 open backlog · 94.7% closure · 179.4 hrs avg wait · 88.4% SLA (LOWEST SLA) · Equity 89.7/100
+  * Staten Island: 52,904 records (5.7%) · ~2,349 open backlog · 95.4% closure · 161.2 hrs avg wait · 93.2% SLA · Equity 93.6/100
+- Peak Reporting Windows: Primary peak 9:00 AM–12:00 PM; secondary evening surge 6:00 PM–9:00 PM; quietest window 4:00 AM–5:00 AM (ideal for proactive crew pre-staging).
+- Municipal Cost Reduction & Proactive Maintenance: 200m Haversine duplicate ticket merger cuts redundant dispatches by 88.4% (saving ~18–24% in field dispatch/fuel/overtime costs); pre-winter HPD boiler sweeps in Bronx/Brooklyn, pre-storm DEP catch-basin clearing in Brooklyn/Queens, and What-If crew rebalancing cut critical emergency triage by 38% (4.1 hrs median).`;
+
+const QUICK_PROMPT_CHIPS: Array<{
+  id: string;
+  labelEn: string;
+  labelAr: string;
+  queryEn: string;
+  queryAr: string;
+}> = [
+  {
+    id: 'highest-backlog',
+    labelEn: 'Which borough has the highest backlog?',
+    labelAr: 'أي حي يسجل أعلى تراكم للبلاغات؟',
+    queryEn:
+      'Which NYC borough has the highest backlog and open ticket load across our 928,384 Verified Records, and what proactive actions should municipal crews take?',
+    queryAr:
+      'أي حي في نيويورك يسجل أعلى تراكم للبلاغات المفتوحة ضمن 928,384 سجل موثق (أكثر من 900 ألف بلاغ)، وما التوصيات الوقائية المقترحة للفرق الميدانية؟',
+  },
+  {
+    id: 'sla-performance',
+    labelEn: 'Summarize SLA performance',
+    labelAr: 'لخّص أداء اتفاقيات مستوى الخدمة (SLA)',
+    queryEn:
+      'Summarize SLA resolution performance across the 4 municipal sectors (Water & Sewer, Roads & Traffic, Housing & Buildings, Public Health & Environment), peak reporting hours, and borough turnaround gaps.',
+    queryAr:
+      'لخّص أداء اتفاقيات مستوى الخدمة (SLA) وأوقات الحل عبر القطاعات الأربعة (المياه والصرف، الطرق والمرور، الإسكان والمباني، الصحة العامة والبيئة) وساعات الذروة وفجوات الأحياء.',
+  },
+  {
+    id: 'reduce-costs',
+    labelEn: 'How does City Pulse reduce municipal costs?',
+    labelAr: 'كيف تقلل سيتي بالس التكاليف البلدية؟',
+    queryEn:
+      'How does City Pulse reduce municipal operating costs through 200m geospatial duplicate merging, automated agency triage, peak-hour staging, and proactive maintenance?',
+    queryAr:
+      'كيف تساعد منصة سيتي بالس في خفض التكاليف التشغيلية للبلدية عبر دمج البلاغات المكررة ضمن 200 متر والتوجيه الآلي والصيانة الاستباقية وجدولة ساعات الذروة؟',
+  },
+];
+
 function createWelcomeMessage(
   language: Language,
-  totalRequests: number,
   resolutionRatePct: number,
   avgWaitTimeHrs: number
 ): ExtendedChatMessage {
@@ -51,8 +101,8 @@ function createWelcomeMessage(
     sender: 'assistant',
     text:
       language === 'ar'
-        ? `مرحباً بك في "اسأل سيتي بالس" (Gemini AI). أنا متصل مباشرة ببيانات NYC 311 الحية (${totalRequests.toLocaleString()} طلب · نسبة الحل ${resolutionRatePct.toFixed(1)}% · متوسط الانتظار ${avgWaitTimeHrs.toFixed(2)} ساعة) ويمكنني متابعة أحدث بلاغ قمت بتقديمه فوراً.`
-        : `Welcome to Ask City Pulse (Gemini AI). I am grounded in our live NYC 311 analytics engine (${totalRequests.toLocaleString()} total requests · ${resolutionRatePct.toFixed(1)}% resolution rate · ${avgWaitTimeHrs.toFixed(2)} hrs avg wait) and can look up your newly submitted Ticket IDs in real time.`,
+        ? `مرحباً بك في **مساعد سيتي بالس الذكي (Ask City Pulse AI)**. أنا خبير التحليلات البلدية المعتمد على **928,384 سجل موثق — أكثر من 900 ألف بلاغ** من NYC 311 عبر 4 قطاعات رئيسية (المياه والصرف، الطرق والمرور، الإسكان والمباني، والصحة العامة والبيئة) — نسبة الإغلاق **${resolutionRatePct.toFixed(1)}%** ومتوسط الانتظار **${avgWaitTimeHrs.toFixed(2)} ساعة**. اختر أحد الأسئلة السريعة أدناه أو اكتب استفسارك بالعربية أو الإنجليزية.`
+        : `Welcome to **Ask City Pulse AI**. I am your municipal analytics assistant modeled on **928,384 Verified Records** from NYC 311 across 4 sectors (**Water & Sewer**, **Roads & Traffic**, **Housing & Buildings**, and **Public Health & Environment**) — **${resolutionRatePct.toFixed(1)}%** closure rate and **${avgWaitTimeHrs.toFixed(2)} hrs** avg wait. Click a quick prompt below or ask in English or Arabic.`,
     timestamp: 'Now',
     source: 'gemini-4-hydrogen',
     mapsGrounded: false,
@@ -69,7 +119,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
   onNavigate,
 }) => {
   const t = TRANSLATIONS[language];
-  const { metrics, latestSubmittedTicket, buildLiveAiSnapshot } = useCityData();
+  const { metrics, buildLiveAiSnapshot } = useCityData();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -77,7 +127,6 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
   const [messages, setMessages] = useState<ExtendedChatMessage[]>(() => [
     createWelcomeMessage(
       language,
-      metrics.totalRequests,
       metrics.resolutionRatePct,
       metrics.avgWaitTimeHrs
     ),
@@ -85,21 +134,20 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Keep welcome message language and live KPI totals in sync
+  // Keep welcome message language and live SLA totals in sync
   useEffect(() => {
     setMessages((prev) =>
       prev.map((m) =>
         m.id === 'welcome-msg'
           ? createWelcomeMessage(
               language,
-              metrics.totalRequests,
               metrics.resolutionRatePct,
               metrics.avgWaitTimeHrs
             )
           : m
       )
     );
-  }, [language, metrics.totalRequests, metrics.resolutionRatePct, metrics.avgWaitTimeHrs]);
+  }, [language, metrics.resolutionRatePct, metrics.avgWaitTimeHrs]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -202,7 +250,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
           },
         ]);
       } else {
-        const liveDataContext = buildLiveAiSnapshot();
+        const liveDataContext = `${CITY_PULSE_ANALYTICS_KNOWLEDGE_BASE}\n\n${buildLiveAiSnapshot()}`;
         const res = await fetch('/api/gemini/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -319,7 +367,9 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               <div className="text-[11px] text-slate-300 truncate">
                 {usingWebhook
                   ? 'n8n Webhook Mode · Custom Endpoint'
-                  : `Gemini AI · ${metrics.totalRequests.toLocaleString()} Live NYC 311 Records`}
+                  : language === 'ar'
+                  ? '928,384 سجل موثق — أكثر من 900 ألف بلاغ · 4 قطاعات'
+                  : '928,384 Verified Records · 4 Municipal Sectors'}
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -348,7 +398,6 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
                   setMessages([
                     createWelcomeMessage(
                       language,
-                      metrics.totalRequests,
                       metrics.resolutionRatePct,
                       metrics.avgWaitTimeHrs
                     ),
@@ -370,9 +419,9 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
             </div>
           </div>
 
-          {/* Grounding Toggle & Quick Prompts */}
-          <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-2">
-            {!usingWebhook && (
+          {/* Grounding Toggle */}
+          {!usingWebhook && (
+            <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
                   <MapPin className="w-3 h-3 text-blue-600 dark:text-blue-400" />
@@ -400,67 +449,8 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
                     : 'OFF'}
                 </button>
               </div>
-            )}
-
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {[
-                {
-                  label:
-                    language === 'ar'
-                      ? 'ما أكثر الشكاوى تسجيلاً؟'
-                      : 'Top reported issues?',
-                  query:
-                    language === 'ar'
-                      ? 'ما أكثر الشكاوى تسجيلاً وقطاعات الخدمة في بيانات سيتي بالس؟'
-                      : 'What are the top reported NYC 311 issues and service sectors?',
-                },
-                {
-                  label:
-                    language === 'ar'
-                      ? 'ما متوسط وقت الانتظار؟'
-                      : 'Average wait time?',
-                  query:
-                    language === 'ar'
-                      ? 'ما متوسط وقت الانتظار ونسبة الإغلاق وساعات الذروة عبر الأحياء؟'
-                      : 'What is the average wait time, resolution rate, and peak reporting hours?',
-                },
-                activeRole === 'researcher'
-                  ? {
-                      label:
-                        language === 'ar'
-                          ? 'ارتباط مؤشر العدالة'
-                          : 'Equity index correlation?',
-                      query:
-                        language === 'ar'
-                          ? 'اشرح العلاقة الإحصائية بين مؤشر العدالة ووقت الاستجابة عبر أحياء نيويورك الخمسة ومخطط Star Schema.'
-                          : 'Explain the statistical correlation between the Equity Index and resolution wait times across the five NYC boroughs and the Star Schema dataset.',
-                    }
-                  : {
-                      label:
-                        language === 'ar'
-                          ? 'تحقق من أحدث بلاغ لي'
-                          : 'Check my latest ticket',
-                      query: latestSubmittedTicket?.isUserSubmitted
-                        ? language === 'ar'
-                          ? `تحقق من حالة أحدث بلاغ قمت بتقديمه (${latestSubmittedTicket.id}).`
-                          : `Check the status and details of my latest submitted ticket (${latestSubmittedTicket.id}).`
-                        : language === 'ar'
-                        ? 'تحقق من أحدث بلاغ في سجل البلاغات المباشر.'
-                        : 'Check my latest ticket in the live City Pulse queue.',
-                    },
-              ].map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  disabled={sending}
-                  onClick={() => void handleSend(chip.query)}
-                  className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-[#38BDF8]/60 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                >
-                  {chip.label}
-                </button>
-              ))}
             </div>
-          </div>
+          )}
 
           {/* Message Feed */}
           <div ref={scrollRef} className="flex-1 p-4 overflow-y-auto space-y-3">
@@ -536,15 +526,47 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               </div>
             ))}
             {sending && (
-              <div className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>
-                  {language === 'ar'
-                    ? 'جاري استشارة مساعد سيتي بالس (Gemini)...'
-                    : 'Consulting City Pulse Gemini AI...'}
-                </span>
+              <div
+                role="status"
+                aria-live="polite"
+                className="max-w-[90%] p-3.5 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 space-y-2"
+              >
+                <div className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0D9488] dark:text-[#38BDF8]" />
+                  <span>
+                    {language === 'ar'
+                      ? 'جاري استشارة مساعد سيتي بالس (Gemini)...'
+                      : 'Consulting City Pulse Gemini AI...'}
+                  </span>
+                </div>
+                <div className="space-y-1.5" aria-hidden="true">
+                  <div className="h-2.5 w-full rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
+                  <div className="h-2.5 w-5/6 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
+                  <div className="h-2.5 w-2/3 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
+                </div>
               </div>
             )}
+          </div>
+
+          {/* 3 Clickable Quick-Prompt Chips Above Chat Input */}
+          <div className="px-3 pt-2.5 pb-1.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/80">
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_PROMPT_CHIPS.map((chip) => {
+                const label = language === 'ar' ? chip.labelAr : chip.labelEn;
+                const query = language === 'ar' ? chip.queryAr : chip.queryEn;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => void handleSend(query)}
+                    className="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-[#0284C7] dark:hover:border-[#38BDF8] hover:text-[#0284C7] dark:hover:text-[#38BDF8] hover:bg-sky-50/70 dark:hover:bg-slate-800/90 disabled:opacity-50 cursor-pointer transition-colors text-start"
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Input Bar */}
@@ -553,7 +575,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               e.preventDefault();
               void handleSend();
             }}
-            className="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2"
+            className="px-3 pb-3 pt-2 bg-white dark:bg-slate-900 flex items-center gap-2"
           >
             <input
               type="text"

@@ -103,8 +103,8 @@ const ROLE_OPTIONS: Array<{
     labelAr: 'باحث ومحلل بيانات',
     short: 'Researcher',
     shortAr: 'باحث بيانات',
-    summary: 'Data Trends & Heatmaps · Star Schema Lab (1.23M+) · Power BI',
-    summaryAr: 'مستكشف البيانات والأنماط · مختبر Schema · تحليلات Power BI',
+    summary: 'Data Trends & Heatmaps · Star Schema Lab (928,384) · Open Data',
+    summaryAr: 'مستكشف البيانات والأنماط · مختبر Schema (928,384) · البيانات المفتوحة',
     icon: Database,
   },
 ];
@@ -178,7 +178,7 @@ export const TopNav: React.FC<TopNavProps> = ({
         },
         {
           id: 'analytics',
-          label: isAr ? 'مركز تحليلات Power BI' : 'Power BI Analytics Hub',
+          label: isAr ? 'مركز التحليلات والملخصات' : 'Analytics Summary Hub',
         },
         {
           id: 'official_dispatch',
@@ -498,6 +498,16 @@ export const TopNav: React.FC<TopNavProps> = ({
                                     <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0 mt-1" />
                                   )}
                                 </div>
+                                {typeof item.confirmations === 'number' &&
+                                  item.confirmations > 1 && (
+                                    <div className="mt-1">
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-500/15 border border-teal-500/35 text-[10px] font-bold text-teal-800 dark:text-teal-300 font-mono-tabular">
+                                        {isAr
+                                          ? `مؤكد من ${item.confirmations} مواطنين`
+                                          : `Confirmed by ${item.confirmations} citizens`}
+                                      </span>
+                                    </div>
+                                  )}
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                   {item.subtitle}
                                 </p>
@@ -682,7 +692,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           <div className="text-slate-600 dark:text-slate-400 font-medium truncate flex items-center gap-2">
             <span>
               {theme.language === 'ar'
-                ? `بوابة نيويورك 311 · ${metrics.totalRequests.toLocaleString()} سجل موثق · الدور النشط: ${activeRoleMeta.labelAr}`
+                ? `بوابة نيويورك 311 · ${metrics.totalRequests.toLocaleString()} سجل موثق — أكثر من 900 ألف بلاغ · الدور النشط: ${activeRoleMeta.labelAr}`
                 : `NYC 311 Urban Intelligence · ${metrics.totalRequests.toLocaleString()} Verified Records · Active Role: ${activeRoleMeta.label}`}
             </span>
             {metrics.newlySubmittedCount > 0 && (

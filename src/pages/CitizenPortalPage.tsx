@@ -24,6 +24,10 @@ import {
   EyeOff,
   Lock,
   LocateFixed,
+  Camera,
+  ImagePlus,
+  ScanEye,
+  Video,
 } from 'lucide-react';
 import {
   AppRole,
@@ -61,6 +65,7 @@ import { useCityData } from '../context/CityDataContext';
 import GameApp from '../game/GameApp';
 import { GpsLocationMode, IncidentPinMap } from '../components/IncidentPinMap';
 import {
+  PrimaryCivicSector,
   VoiceComplaintRecorder,
   VoiceTranscriptionResult,
 } from '../components/VoiceComplaintRecorder';
@@ -84,6 +89,76 @@ interface CitizenPortalPageProps {
   initialMissionId?: number;
   onMergeTicket: (ticketId: string) => void;
   onCompleteMission: (missionId: number, score: number) => void;
+}
+
+const PRIMARY_SECTOR_LABELS_AR: Record<PrimaryCivicSector, string> = {
+  'Water & Sewer': 'المياه والصرف الصحي',
+  'Roads & Traffic': 'الطرق والمرور',
+  'Housing & Buildings': 'الإسكان والمباني',
+  'Public Health & Environment': 'الصحة العامة والبيئة',
+};
+
+const AGENCY_FULL_NAMES: Record<string, { en: string; ar: string }> = {
+  DEP: {
+    en: 'DEP — Dept. of Environmental Protection',
+    ar: 'DEP — هيئة المياه والصرف والبيئة',
+  },
+  DOT: {
+    en: 'DOT — Dept. of Transportation',
+    ar: 'DOT — هيئة الطرق والنقل',
+  },
+  DSNY: {
+    en: 'DSNY — Dept. of Sanitation',
+    ar: 'DSNY — هيئة النظافة العامة',
+  },
+  HPD: {
+    en: 'HPD — Housing Preservation & Dev.',
+    ar: 'HPD — هيئة الإسكان والمباني',
+  },
+  NYPD: {
+    en: 'NYPD — Police Dept. Precinct Desk',
+    ar: 'NYPD — مركز شرطة نيويورك الأقرب',
+  },
+  FDNY: {
+    en: 'FDNY — Fire & HazMat Command',
+    ar: 'FDNY — الإطفاء والطوارئ',
+  },
+  ConEd: {
+    en: 'ConEd — Emergency Electrical / Gas',
+    ar: 'ConEd — طوارئ الكهرباء والغاز',
+  },
+  DPR: {
+    en: 'DPR — NYC Parks & Recreation',
+    ar: 'DPR — هيئة الحدائق والمنتزهات',
+  },
+  TLC: {
+    en: 'TLC — Taxi & Limousine Commission',
+    ar: 'TLC — هيئة النقل وسيارات الأجرة',
+  },
+};
+
+function mapCategoryToPrimarySector(
+  category: IncidentCategory,
+  serviceSector?: ServiceSector
+): PrimaryCivicSector {
+  if (category === 'flooded_manhole') return 'Water & Sewer';
+  if (
+    category === 'housing_heat' ||
+    category === 'gas_leak' ||
+    category === 'fire_smoke' ||
+    serviceSector === 'Housing & Buildings'
+  ) {
+    return 'Housing & Buildings';
+  }
+  if (
+    category === 'sanitation' ||
+    category === 'noise_complaint' ||
+    category === 'park_hazards' ||
+    serviceSector === 'Public Health & Environment'
+  ) {
+    return 'Public Health & Environment';
+  }
+  return 'Roads & Traffic';
 }
 
 export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
@@ -137,8 +212,35 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
   const [aiTranscribedInfo, setAiTranscribedInfo] = useState<{
     detectedLanguage: 'ar' | 'en';
     category: IncidentCategory;
+    primarySector: PrimaryCivicSector;
+    nearestAgency: string;
     severity: 'Critical' | 'High' | 'Moderate';
   } | null>(null);
+  const [visionAnalyzing, setVisionAnalyzing] = useState<boolean>(false);
+  const [visionError, setVisionError] = useState<string | null>(null);
+  const [visionResult, setVisionResult] = useState<{
+    complaintType: string;
+    category: IncidentCategory;
+    serviceSector: ServiceSector;
+    responsibleAgency: string;
+    severity: 'Low' | 'Moderate' | 'High' | 'Critical';
+    confidenceScore: number;
+    isCivicHazard: boolean;
+    incidentTitle: string;
+    additionalDetails: string;
+    confidenceNote?: string;
+    model?: string;
+    previewDataUrl: string;
+  } | null>(null);
+  const [visionReviewed, setVisionReviewed] = useState<boolean>(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState<boolean>(false);
+  const [cameraStarting, setCameraStarting] = useState<boolean>(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const cameraModalOpenRef = useRef<boolean>(false);
 
   const [dragActive, setDragActive] = useState(false);
   const [compressingPhoto, setCompressingPhoto] = useState(false);
@@ -507,6 +609,369 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
     };
   }, []);
 
+  const stopLiveCamera = () => {
+    cameraModalOpenRef.current = false;
+    if (cameraStreamRef.current) {
+      for (const track of cameraStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      cameraStreamRef.current = null;
+    }
+    if (cameraVideoRef.current) {
+      cameraVideoRef.current.srcObject = null;
+    }
+    setCameraModalOpen(false);
+    setCameraStarting(false);
+  };
+
+  useEffect(() => {
+    if (cameraModalOpen && cameraStreamRef.current && cameraVideoRef.current) {
+      cameraVideoRef.current.srcObject = cameraStreamRef.current;
+      void cameraVideoRef.current.play().catch(() => undefined);
+    }
+  }, [cameraModalOpen, cameraStarting]);
+
+  useEffect(() => {
+    return () => {
+      cameraModalOpenRef.current = false;
+      if (cameraStreamRef.current) {
+        for (const track of cameraStreamRef.current.getTracks()) {
+          track.stop();
+        }
+        cameraStreamRef.current = null;
+      }
+    };
+  }, []);
+
+  const resizePhotoWithCanvas = (
+    file: File,
+    maxWidth = 640,
+    quality = 0.7
+  ): Promise<{ dataUrl: string; sizeKb: number }> =>
+    new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const naturalW = img.naturalWidth || img.width || maxWidth;
+          const naturalH = img.naturalHeight || img.height || maxWidth;
+          const scale = naturalW > maxWidth ? maxWidth / naturalW : 1;
+          const targetW = Math.max(1, Math.round(naturalW * scale));
+          const targetH = Math.max(1, Math.round(naturalH * scale));
+
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('Canvas context unavailable.'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          const approxBytes = Math.round((dataUrl.length * 3) / 4);
+          URL.revokeObjectURL(objectUrl);
+          resolve({
+            dataUrl,
+            sizeKb: Math.max(1, Math.round(approxBytes / 1024)),
+          });
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Failed to decode image for canvas resizing.'));
+      };
+      img.src = objectUrl;
+    });
+
+  const analyzePhotoWithVision = async (
+    dataUrl: string,
+    mimeType: string,
+    fileName: string,
+    sizeKb: number
+  ) => {
+    setVisionError(null);
+    setVisionReviewed(false);
+    setVisionAnalyzing(true);
+    setEvidenceUrl(dataUrl);
+    setEvidenceFileName(fileName);
+    setEvidenceSizeKb(sizeKb);
+
+    // Automatically trigger browser GPS + Nominatim reverse geocoding on every photo capture/upload
+    handleGetMyGpsLocation();
+
+    try {
+      const requestPayload = {
+        mode: 'photo-report',
+        imageBase64: dataUrl,
+        mimeType,
+        language,
+      };
+
+      const callVisionEndpoint = async (url: string) => {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(requestPayload),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        const rawText = await res.text();
+        return { res, contentType, rawText };
+      };
+
+      const isHtmlPayload = (a: { contentType: string; rawText: string }) =>
+        !a.contentType.toLowerCase().includes('application/json') &&
+        a.rawText.trim().startsWith('<');
+
+      let attempt = await callVisionEndpoint('/api/gemini/photo-report');
+      for (let retry = 0; retry < 2 && isHtmlPayload(attempt); retry += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        attempt = await callVisionEndpoint('/api/gemini/photo-report');
+      }
+
+      if (isHtmlPayload(attempt)) {
+        attempt = await callVisionEndpoint('/api/gemini/chat');
+      }
+
+      const { res: response, contentType, rawText } = attempt;
+
+      let payload: {
+        complaintType?: string;
+        category?: IncidentCategory;
+        serviceSector?: ServiceSector;
+        responsibleAgency?: string;
+        severity?: 'Low' | 'Moderate' | 'High' | 'Critical';
+        confidenceScore?: number;
+        isCivicHazard?: boolean;
+        incidentTitle?: string;
+        additionalDetails?: string;
+        confidenceNote?: string;
+        model?: string;
+        error?: string;
+      } = {};
+      try {
+        payload = JSON.parse(rawText);
+      } catch (parseErr) {
+        console.error('[AI Instant Photo Report] JSON parse error:', {
+          status: response.status,
+          contentType,
+          parseErr,
+          rawResponsePreview: rawText.slice(0, 400),
+        });
+        throw new Error(
+          language === 'ar'
+            ? `استجابة غير متوقعة من خدمة التحليل البصري (HTTP ${response.status}). يرجى إعادة تحديث الصفحة والمحاولة مرة أخرى.`
+            : `Unexpected vision service response (HTTP ${response.status}). Please refresh the preview and try again.`
+        );
+      }
+
+      if (!response.ok || !payload.category || !payload.complaintType) {
+        console.error('[AI Instant Photo Report] API returned error payload:', {
+          status: response.status,
+          payload,
+        });
+        throw new Error(
+          payload.error ||
+            (language === 'ar'
+              ? 'تعذر تحليل الصورة بالذكاء الاصطناعي. حاول مرة أخرى.'
+              : 'Failed to classify photo with Gemini Vision. Please try again.')
+        );
+      }
+
+      const nextCategory = payload.category;
+      const nextSector =
+        payload.serviceSector ||
+        CATEGORY_TO_SECTOR_DEFAULTS[nextCategory].serviceSector;
+      const nextComplaintType =
+        payload.complaintType ||
+        CATEGORY_TO_SECTOR_DEFAULTS[nextCategory].complaintType;
+      const detectedSeverity =
+        payload.severity || CATEGORY_META[nextCategory].defaultSeverity;
+      const mappedFormSeverity: 'Critical' | 'High' | 'Moderate' =
+        detectedSeverity === 'Low' ? 'Moderate' : detectedSeverity;
+      const nextTitle = payload.incidentTitle?.trim() || nextComplaintType;
+      const nextDetails =
+        payload.additionalDetails?.trim() ||
+        'Civic hazard detected via AI photo inspection.';
+      const nextAgency =
+        payload.responsibleAgency?.trim() || CATEGORY_META[nextCategory].agency;
+      const confidenceScore =
+        typeof payload.confidenceScore === 'number'
+          ? Math.max(0, Math.min(100, Math.round(payload.confidenceScore)))
+          : 80;
+      const isCivicHazard =
+        typeof payload.isCivicHazard === 'boolean'
+          ? payload.isCivicHazard
+          : confidenceScore >= 55;
+
+      setComplaintType(nextComplaintType);
+      setCategory(nextCategory);
+      setServiceSector(nextSector);
+      setSeverity(mappedFormSeverity);
+      setTitle(nextTitle);
+      setDescription(nextDetails);
+      setAiTranscribedInfo(null);
+      setConfirmationMsg(null);
+      setVisionResult({
+        complaintType: nextComplaintType,
+        category: nextCategory,
+        serviceSector: nextSector,
+        responsibleAgency: nextAgency,
+        severity: detectedSeverity,
+        confidenceScore,
+        isCivicHazard,
+        incidentTitle: nextTitle,
+        additionalDetails: nextDetails,
+        confidenceNote: payload.confidenceNote,
+        model: payload.model || 'gemini-4-hydrogen',
+        previewDataUrl: dataUrl,
+      });
+    } catch (err: unknown) {
+      console.error('[AI Instant Photo Report] Analysis failed:', err);
+      setVisionError(
+        err instanceof Error
+          ? err.message
+          : language === 'ar'
+          ? 'حدث خطأ أثناء تحليل الصورة.'
+          : 'An error occurred while analyzing the photo.'
+      );
+    } finally {
+      setVisionAnalyzing(false);
+    }
+  };
+
+  const handleVisionFilePicked = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setVisionError(
+        language === 'ar'
+          ? 'يرجى اختيار ملف صورة صالح (JPG أو PNG أو WebP).'
+          : 'Please select a valid image file (JPG, PNG, or WebP).'
+      );
+      return;
+    }
+
+    setVisionError(null);
+    setVisionAnalyzing(true);
+    try {
+      // Resize/compress client-side on HTML5 <canvas> (max width 640px, JPEG quality 0.7) for fast <2s analysis
+      const compressed = await resizePhotoWithCanvas(file, 640, 0.7);
+      await analyzePhotoWithVision(
+        compressed.dataUrl,
+        'image/jpeg',
+        file.name,
+        compressed.sizeKb
+      );
+    } catch {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image file.'));
+        reader.readAsDataURL(file);
+      });
+      await analyzePhotoWithVision(
+        dataUrl,
+        file.type || 'image/jpeg',
+        file.name,
+        Math.max(1, Math.round(file.size / 1024))
+      );
+    }
+  };
+
+  const handleOpenLiveCamera = async () => {
+    setCameraError(null);
+    setVisionError(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia
+    ) {
+      cameraInputRef.current?.click();
+      return;
+    }
+
+    cameraModalOpenRef.current = true;
+    setCameraModalOpen(true);
+    setCameraStarting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+      if (!cameraModalOpenRef.current) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        return;
+      }
+      cameraStreamRef.current = stream;
+      if (cameraVideoRef.current) {
+        cameraVideoRef.current.srcObject = stream;
+        await cameraVideoRef.current.play().catch(() => undefined);
+      }
+      setCameraStarting(false);
+    } catch {
+      if (!cameraModalOpenRef.current) return;
+      setCameraStarting(false);
+      setCameraError(
+        language === 'ar'
+          ? 'تعذر فتح الكاميرا المباشرة. تأكد من منح المتصفح إذن الكاميرا أو استخدم زر "التقاط صورة (كاميرا الهاتف)" أو رفع ملف.'
+          : 'Unable to access live webcam. Please allow camera permission in your browser, or use Snap Photo / Upload Photo instead.'
+      );
+    }
+  };
+
+  const handleCaptureWebcamFrame = async () => {
+    const video = cameraVideoRef.current;
+    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
+      setCameraError(
+        language === 'ar'
+          ? 'الكاميرا غير جاهزة بعد. انتظر لحظة وحاول مرة أخرى.'
+          : 'Camera feed is still initializing. Please wait a moment and try again.'
+      );
+      return;
+    }
+
+    // Resize live webcam frame on HTML5 <canvas> (max width 640px, JPEG quality 0.7) for fast <2s analysis
+    const maxWidth = 640;
+    const scale = video.videoWidth > maxWidth ? maxWidth / video.videoWidth : 1;
+    const width = Math.max(1, Math.round(video.videoWidth * scale));
+    const height = Math.max(1, Math.round(video.videoHeight * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      setCameraError('Could not initialize image capture canvas.');
+      return;
+    }
+
+    ctx.drawImage(video, 0, 0, width, height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+    const base64Bytes = Math.round((dataUrl.length * 3) / 4);
+    const sizeKb = Math.max(1, Math.round(base64Bytes / 1024));
+
+    stopLiveCamera();
+    await analyzePhotoWithVision(
+      dataUrl,
+      'image/jpeg',
+      `live_camera_capture_${Date.now()}.jpg`,
+      sizeKb
+    );
+  };
+
   const handleVoiceTranscribed = (result: VoiceTranscriptionResult) => {
     setDescription(result.transcript);
     if (result.suggestedTitle && result.suggestedTitle.trim()) {
@@ -517,9 +982,16 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
     setServiceSector(mapped.serviceSector);
     setComplaintType(mapped.complaintType);
     setSeverity(result.severity);
+    const resolvedSector =
+      result.primarySector ||
+      mapCategoryToPrimarySector(result.category, mapped.serviceSector);
+    const resolvedAgency =
+      result.nearestAgency || CATEGORY_META[result.category].agency;
     setAiTranscribedInfo({
       detectedLanguage: result.detectedLanguage,
       category: result.category,
+      primarySector: resolvedSector,
+      nearestAgency: resolvedAgency,
       severity: result.severity,
     });
     setConfirmationMsg(null);
@@ -802,6 +1274,252 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
               </p>
             </div>
 
+            {/* AI Instant Photo Report (Computer Vision) */}
+            <div className="rounded-xl border border-cyan-300/70 dark:border-[#38BDF8]/40 bg-gradient-to-br from-sky-50/90 via-white to-emerald-50/60 dark:from-[#0B1729] dark:via-[#0D1A2D] dark:to-[#091A1C] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-[#0284C7]/15 dark:bg-[#38BDF8]/15 border border-[#0284C7]/30 dark:border-[#38BDF8]/30 flex items-center justify-center shrink-0">
+                    <ScanEye className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#0F172A] dark:text-white">
+                      {language === 'ar'
+                        ? 'التبليغ الفوري بالصورة (الذكاء الاصطناعي البصري)'
+                        : 'AI Instant Photo Report (Computer Vision)'}
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                      {language === 'ar'
+                        ? 'التقط صورة مباشرة أو ارفع صورة للخطر ليقوم الذكاء الاصطناعي بتحديد النوع والجهة والخطورة وتثبيت موقعك تلقائياً.'
+                        : 'Snap a live street photo or upload an image to auto-fill complaint type, agency, severity, summary, and GPS address.'}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[10px] font-mono-tabular font-semibold px-2 py-0.5 rounded bg-white/90 dark:bg-[#0F172A] border border-sky-200 dark:border-[#38BDF8]/30 text-[#0284C7] dark:text-[#38BDF8] shrink-0">
+                  Gemini 2.5 Flash
+                </span>
+              </div>
+
+              {/* Hidden native file inputs: direct mobile rear camera & gallery upload */}
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  void handleVisionFilePicked(file);
+                }}
+              />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  void handleVisionFilePicked(file);
+                }}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  disabled={visionAnalyzing}
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {visionAnalyzing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Camera className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {language === 'ar' ? 'التقاط صورة (كاميرا)' : 'Snap Live Photo'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={visionAnalyzing}
+                  onClick={() => void handleOpenLiveCamera()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold border border-[#10B981]/50 bg-[#10B981]/15 hover:bg-[#10B981]/25 text-emerald-900 dark:text-[#10B981] transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <Video className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {language === 'ar' ? 'فتح الكاميرا المباشرة' : 'Live Webcam Preview'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={visionAnalyzing}
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[#0F172A] dark:text-white transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <ImagePlus className="w-3.5 h-3.5 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" />
+                  <span className="truncate">
+                    {language === 'ar' ? 'رفع صورة من الجهاز' : 'Upload from Gallery'}
+                  </span>
+                </button>
+              </div>
+
+              {visionAnalyzing && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="p-3.5 rounded-lg bg-sky-100/70 dark:bg-[#0F243D] border border-sky-200 dark:border-[#38BDF8]/30 space-y-3"
+                >
+                  <div className="flex items-center gap-2 text-xs font-medium text-[#0369A1] dark:text-[#38BDF8]">
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span>
+                      {language === 'ar'
+                        ? 'جارٍ تحليل الصورة عبر Gemini 2.5 Flash واستخراج القطاع والخطورة والجهة الأقرب...'
+                        : 'Analyzing photo with Gemini 2.5 Flash & extracting Sector, Severity, Agency, and live GPS...'}
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-3" aria-hidden="true">
+                    <div className="w-20 h-20 rounded-md bg-slate-200/80 dark:bg-slate-800/80 animate-pulse shrink-0" />
+                    <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="h-14 rounded-md bg-slate-200/80 dark:bg-slate-800/80 animate-pulse" />
+                      <div className="h-14 rounded-md bg-slate-200/80 dark:bg-slate-800/80 animate-pulse" />
+                      <div className="h-14 rounded-md bg-slate-200/80 dark:bg-slate-800/80 animate-pulse" />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {visionError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 px-3 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{visionError}</span>
+                </div>
+              )}
+
+              {visionResult && !visionAnalyzing && (
+                <div className="space-y-2.5">
+                  <div
+                    className={`p-3 rounded-lg bg-white/95 dark:bg-[#0F1624] border flex flex-col sm:flex-row items-start gap-3 ${
+                      !visionResult.isCivicHazard || visionResult.confidenceScore < 70
+                        ? 'border-amber-400/80 dark:border-amber-500/50'
+                        : 'border-emerald-300/70 dark:border-[#10B981]/40'
+                    }`}
+                  >
+                    <img
+                      src={visionResult.previewDataUrl}
+                      alt="AI analyzed hazard preview"
+                      className="w-20 h-20 rounded-md object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-[#10B981]">
+                          <Sparkles className="w-3 h-3 shrink-0" />
+                          <span>
+                            {language === 'ar'
+                              ? 'تم تعبئة النموذج تلقائياً بالذكاء الاصطناعي'
+                              : 'Form Auto-Filled via AI Vision'}
+                          </span>
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono-tabular font-semibold px-1.5 py-0.5 rounded ${
+                            !visionResult.isCivicHazard ||
+                            visionResult.confidenceScore < 70
+                              ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                              : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-[#10B981]'
+                          }`}
+                        >
+                          {visionResult.confidenceScore}%{' '}
+                          {language === 'ar' ? 'ثقة' : 'Confidence'}
+                        </span>
+                        <span className="text-[10px] font-mono-tabular font-semibold px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-[#38BDF8]">
+                          {visionResult.responsibleAgency}
+                        </span>
+                        <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          {visionResult.severity}
+                        </span>
+                      </div>
+                      <div className="text-xs font-semibold text-[#0F172A] dark:text-white">
+                        {visionResult.complaintType} ·{' '}
+                        {language === 'ar' ? 'الجهة المسؤولة:' : 'Agency:'}{' '}
+                        {visionResult.responsibleAgency}
+                      </div>
+                      {visionResult.confidenceNote && (
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                          {visionResult.confidenceNote}
+                        </div>
+                      )}
+                      {(!visionResult.isCivicHazard ||
+                        visionResult.confidenceScore < 70) && (
+                        <div className="text-[11px] font-medium text-amber-700 dark:text-amber-300 flex items-center gap-1 pt-0.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {language === 'ar'
+                              ? 'نسبة الثقة منخفضة أو الصورة غير واضحة — يرجى التحقق يدوياً من نوع الشكوى والجهة.'
+                              : 'Lower visual confidence detected — please double-check the complaint type and agency dropdowns below.'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Review & Edit before Submit Banner */}
+                  <div
+                    className={`px-3 py-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                      visionReviewed
+                        ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300/80 dark:border-[#10B981]/40 text-emerald-900 dark:text-emerald-200'
+                        : 'bg-amber-50/95 dark:bg-amber-950/35 border-amber-300/80 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      {visionReviewed ? (
+                        <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold">
+                          {visionReviewed
+                            ? language === 'ar'
+                              ? 'تمت مراجعة وتأكيد حقول الذكاء الاصطناعي — جاهز للإرسال'
+                              : 'AI-Detected Fields Reviewed & Confirmed'
+                            : language === 'ar'
+                            ? 'مراجعة وتعديل قبل الإرسال (Review & Edit before Submit)'
+                            : 'Review & Edit before Submit'}
+                        </div>
+                        <div className="text-[11px] opacity-90">
+                          {language === 'ar'
+                            ? 'يرجى التأكد من دقة نوع الشكوى، الجهة المسؤولة، درجة الخطورة، والعنوان ثم تعديل أي حقل إذا لزم الأمر قبل إرسال البلاغ.'
+                            : 'Please verify the auto-filled Complaint Type, Agency, Severity, Title, and Details below and edit any field if needed before submitting.'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setVisionReviewed((prev) => !prev)}
+                      className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold shrink-0 cursor-pointer transition-colors ${
+                        visionReviewed
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          : 'bg-amber-600 text-white hover:bg-amber-700'
+                      }`}
+                    >
+                      {visionReviewed
+                        ? language === 'ar'
+                          ? 'تم التأكيد ✓'
+                          : 'Confirmed ✓'
+                        : language === 'ar'
+                        ? 'تأكيد الحقول'
+                        : 'Confirm Fields'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                 Quick Street Intersection Preset (Tests 200m Radius)
@@ -952,7 +1670,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                       {t.etaAssignedAgency}
                     </div>
                     <div className="text-xs sm:text-sm font-bold text-[#0F172A] dark:text-white leading-snug">
-                      {historicalPrediction.agencyFull}
+                      {visionResult?.responsibleAgency || historicalPrediction.agencyFull}
                     </div>
                   </div>
                 </div>
@@ -1460,9 +2178,18 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                       <div className="font-medium">{confirmationMsg}</div>
                       {lastSubmittedReceipt && (
                         <div className="text-[11px] font-mono-tabular text-emerald-800/80 dark:text-emerald-300/80">
-                          Ticket ID: {lastSubmittedReceipt.ticket.id} ·{' '}
-                          {lastSubmittedReceipt.ticket.reporterAlias || 'Verified Citizen'} · Status:{' '}
-                          {lastSubmittedReceipt.ticket.status} · Live Total:{' '}
+                          {language === 'ar' ? 'رقم البلاغ:' : 'Ticket ID:'}{' '}
+                          {lastSubmittedReceipt.ticket.id} ·{' '}
+                          {language === 'ar'
+                            ? (
+                                lastSubmittedReceipt.ticket.reporterAlias ||
+                                'Verified Citizen'
+                              ).replace('Verified Citizen', 'مواطن موثّق')
+                            : lastSubmittedReceipt.ticket.reporterAlias ||
+                              'Verified Citizen'}{' '}
+                          · {language === 'ar' ? 'الحالة:' : 'Status:'}{' '}
+                          {lastSubmittedReceipt.ticket.status} ·{' '}
+                          {language === 'ar' ? 'الإجمالي الموثق:' : 'Live Total:'}{' '}
                           {metrics.totalRequests.toLocaleString()}
                         </div>
                       )}
@@ -1521,6 +2248,121 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
               </div>
             )}
 
+            {/* Structured Pre-Submission AI Extraction Preview Card (Voice-to-Text or Image Upload) */}
+            {(aiTranscribedInfo || visionResult || evidenceUrl) && (() => {
+              const extractedSector: PrimaryCivicSector = visionResult
+                ? mapCategoryToPrimarySector(
+                    visionResult.category,
+                    visionResult.serviceSector
+                  )
+                : aiTranscribedInfo?.primarySector ??
+                  mapCategoryToPrimarySector(category, serviceSector);
+
+              const extractedSeverity = visionResult?.severity ?? severity;
+              const rawAgencyCode =
+                visionResult?.responsibleAgency ||
+                aiTranscribedInfo?.nearestAgency ||
+                CATEGORY_META[category].agency;
+              const agencyDisplay =
+                AGENCY_FULL_NAMES[rawAgencyCode]
+                  ? language === 'ar'
+                    ? AGENCY_FULL_NAMES[rawAgencyCode].ar
+                    : AGENCY_FULL_NAMES[rawAgencyCode].en
+                  : historicalPrediction.agencyFull;
+
+              const sourceModeLabel = visionResult
+                ? language === 'ar'
+                  ? 'معاينة التصنيف الذكي بالصورة (AI Photo Triage)'
+                  : 'AI Photo Extraction Preview'
+                : aiTranscribedInfo
+                ? language === 'ar'
+                  ? 'معاينة التصنيف الصوتي الذكي (Voice-to-Text AI)'
+                  : 'Voice-to-Text AI Extraction Preview'
+                : language === 'ar'
+                ? 'معاينة البلاغ المرفق بصورة قبل الإرسال'
+                : 'Photo Attachment Triage Preview';
+
+              const severityAccentClass =
+                extractedSeverity === 'Critical'
+                  ? 'text-rose-700 dark:text-rose-400 border-rose-500/35 bg-rose-500/10'
+                  : extractedSeverity === 'High'
+                  ? 'text-amber-700 dark:text-amber-300 border-amber-500/35 bg-amber-500/10'
+                  : 'text-teal-700 dark:text-teal-300 border-teal-500/35 bg-teal-500/10';
+
+              return (
+                <section
+                  aria-label="Pre-Submission AI Extraction Summary"
+                  className="rounded-xl border border-teal-500/40 bg-slate-50 dark:bg-[#0B1424] p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                      <span className="text-xs font-bold text-[#0F172A] dark:text-white truncate">
+                        {sourceModeLabel}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-medium text-teal-700 dark:text-teal-300">
+                      {language === 'ar'
+                        ? 'راجع الحقول المستخرجة قبل الإرسال النهائي'
+                        : 'Verify extracted routing before final submission'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] space-y-1">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {language === 'ar' ? 'القطاع البلدي المستخرج' : 'Extracted Municipal Sector'}
+                      </div>
+                      <div className="font-bold text-[#0F172A] dark:text-white leading-snug">
+                        {language === 'ar'
+                          ? PRIMARY_SECTOR_LABELS_AR[extractedSector]
+                          : extractedSector}
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {language === 'ar'
+                          ? extractedSector
+                          : PRIMARY_SECTOR_LABELS_AR[extractedSector]}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] space-y-1">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {language === 'ar' ? 'مستوى الخطورة' : 'Severity Level'}
+                      </div>
+                      <div className="pt-0.5">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-xs font-bold ${severityAccentClass}`}
+                        >
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          <span>{extractedSeverity}</span>
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400">
+                        {language === 'ar'
+                          ? `المدة المتوقعة ~${historicalPrediction.etaHours} ساعة`
+                          : `Est. SLA ~${historicalPrediction.etaHours} hrs`}
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] space-y-1">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {language === 'ar' ? 'الجهة الأقرب المسؤولة' : 'Nearest Responsible Agency'}
+                      </div>
+                      <div className="font-bold text-[#0284C7] dark:text-[#38BDF8] leading-snug">
+                        {agencyDisplay}
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                        {BOROUGH_DATA.find((b) => b.id === borough)?.[
+                          language === 'ar' ? 'nameAr' : 'name'
+                        ] ?? borough}{' '}
+                        · {address}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
+
             <div className="flex flex-wrap items-center gap-3 pt-2">
               {nearbyDuplicate && (
                 <button
@@ -1531,7 +2373,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                 >
                   <GitMerge className="w-4 h-4" />
                   <span>
-                    Merge into {nearbyDuplicate.ticket.id} ({nearbyDuplicate.distanceM}m)
+                    {language === 'ar'
+                      ? `دمج مع البلاغ ${nearbyDuplicate.ticket.id} (على بُعد ${nearbyDuplicate.distanceM} متر)`
+                      : `Merge into ${nearbyDuplicate.ticket.id} (${nearbyDuplicate.distanceM}m)`}
                   </span>
                 </button>
               )}
@@ -1561,19 +2405,27 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
             <div className="p-5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-[#0F172A] dark:text-white">
-                  200m Geospatial Duplicate Detector
+                  {language === 'ar'
+                    ? 'كاشف البلاغات المكررة ضمن 200 متر'
+                    : '200m Geospatial Duplicate Detector'}
                 </h2>
                 <span className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
-                  Radius: 200m
+                  {language === 'ar' ? 'النطاق: 200 متر' : 'Radius: 200m'}
                 </span>
               </div>
 
               {nearbyDuplicate ? (
                 <div className="p-4 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/35 space-y-2.5">
                   <div className="flex items-center justify-between text-xs font-semibold text-amber-900 dark:text-amber-200">
-                    <span>Active Match Found</span>
+                    <span>
+                      {language === 'ar'
+                        ? 'تم العثور على بلاغ مطابق نشط'
+                        : 'Active Match Found'}
+                    </span>
                     <span className="font-mono-tabular">
-                      {nearbyDuplicate.distanceM} meters away
+                      {language === 'ar'
+                        ? `على بُعد ${nearbyDuplicate.distanceM} متر`
+                        : `${nearbyDuplicate.distanceM} meters away`}
                     </span>
                   </div>
                   <div className="text-sm font-bold text-[#0F172A] dark:text-white">
@@ -1584,8 +2436,11 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                     <span>{nearbyDuplicate.ticket.address}</span>
                   </div>
                   <div className="text-xs text-slate-600 dark:text-slate-300 font-mono-tabular">
-                    {nearbyDuplicate.ticket.id} · {nearbyDuplicate.ticket.confirmations}{' '}
-                    citizen confirmations · {nearbyDuplicate.ticket.agency}
+                    {nearbyDuplicate.ticket.id} ·{' '}
+                    {language === 'ar'
+                      ? `مؤكد من ${nearbyDuplicate.ticket.confirmations} مواطنين`
+                      : `${nearbyDuplicate.ticket.confirmations} citizen confirmations`}{' '}
+                    · {nearbyDuplicate.ticket.agency}
                   </div>
                   <button
                     type="button"
@@ -1594,25 +2449,32 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                     className="w-full mt-2 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md text-xs font-semibold text-white hover:opacity-95 cursor-pointer"
                   >
                     <GitMerge className="w-4 h-4" />
-                    <span>Merge & Boost Ticket Priority (+1)</span>
+                    <span>
+                      {language === 'ar'
+                        ? 'دمج ورفع أولوية البلاغ (+1)'
+                        : 'Merge & Boost Ticket Priority (+1)'}
+                    </span>
                   </button>
                 </div>
               ) : (
                 <div className="p-4 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-600 dark:text-slate-300">
-                  No open matching tickets within 200 meters of ({lat.toFixed(4)},{' '}
-                  {lng.toFixed(4)}). Submitting will open a new primary 311 dispatch case.
+                  {language === 'ar'
+                    ? `لا توجد بلاغات مطابقة مفتوحة ضمن 200 متر من الإحداثيات (${lat.toFixed(4)}, ${lng.toFixed(4)}). سيفتح الإرسال بلاغ 311 رئيسياً جديداً.`
+                    : `No open matching tickets within 200 meters of (${lat.toFixed(4)}, ${lng.toFixed(4)}). Submitting will open a new primary 311 dispatch case.`}
                 </div>
               )}
             </div>
 
             {/* Active Citizen Ticket Ledger */}
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-              <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-[#0F172A] dark:text-white">
-                  Active Five-Borough 311 Queue ({tickets.length})
+                  {language === 'ar'
+                    ? `قائمة بلاغات 311 النشطة للأحياء الخمسة (${tickets.length})`
+                    : `Active Five-Borough 311 Queue (${tickets.length})`}
                 </h3>
                 <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Live Client Ledger
+                  {language === 'ar' ? 'السجل المباشر للبلاغات' : 'Live Client Ledger'}
                 </span>
               </div>
               <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-[430px] overflow-y-auto">
@@ -1623,7 +2485,15 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                         <div className="flex items-center justify-between gap-2 text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
                           <span>{t.id}</span>
                           <span>
-                            {t.severity} · {t.confirmations} merged
+                            {language === 'ar'
+                              ? `${
+                                  t.severity === 'Critical'
+                                    ? 'حرج'
+                                    : t.severity === 'High'
+                                    ? 'مرتفع'
+                                    : 'متوسط'
+                                } · ${t.confirmations} تأكيد`
+                              : `${t.severity} · ${t.confirmations} merged`}
                           </span>
                         </div>
                         <div className="text-sm font-semibold text-[#0F172A] dark:text-white">
@@ -1908,6 +2778,89 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                   className="px-3.5 py-2.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white underline underline-offset-4 cursor-pointer text-center"
                 >
                   {t.dupSubmitSeparateLink}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Live Webcam / Camera Capture Preview Modal */}
+      {cameraModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Live Camera Photo Capture"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-[#0F172A] text-white shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Camera className="w-4 h-4 text-[#38BDF8]" />
+                <span className="text-sm font-bold">
+                  {language === 'ar'
+                    ? 'معاينة الكاميرا المباشرة — التبليغ بالذكاء الاصطناعي'
+                    : 'Live Camera Preview — AI Instant Photo Report'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={stopLiveCamera}
+                aria-label="Close live camera"
+                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <div className="relative rounded-xl overflow-hidden bg-black aspect-video border border-slate-800 flex items-center justify-center">
+                <video
+                  ref={cameraVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover"
+                />
+                {cameraStarting && !cameraError && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/75 text-xs text-slate-200">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#38BDF8]" />
+                    <span>
+                      {language === 'ar'
+                        ? 'جارٍ تشغيل الكاميرا...'
+                        : 'Starting live camera...'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {cameraError && (
+                <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-rose-950/60 border border-rose-800 text-xs text-rose-200">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{cameraError}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={stopLiveCamera}
+                  className="px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer"
+                >
+                  {language === 'ar' ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={cameraStarting || Boolean(cameraError)}
+                  onClick={() => void handleCaptureWebcamFrame()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold bg-[#10B981] hover:bg-[#059669] text-[#06130E] disabled:opacity-50 cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>
+                    {language === 'ar'
+                      ? 'التقاط وتحليل بالذكاء الاصطناعي'
+                      : 'Capture & Analyze Photo'}
+                  </span>
                 </button>
               </div>
             </div>
