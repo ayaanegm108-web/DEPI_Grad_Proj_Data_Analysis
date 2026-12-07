@@ -3,7 +3,9 @@ import {
   Activity,
   BarChart2,
   BarChart3,
+  ExternalLink,
   Info,
+  LayoutGrid,
   Loader2,
   Maximize2,
   Minimize2,
@@ -56,10 +58,10 @@ export const POWERBI_DASHBOARDS: Record<
     directUrl:
       'https://app.powerbi.com/groups/me/reports/bb4e097f-f447-4f58-ab86-4e659abb9bd0/b87c0a72811a873cbf6d?experience=power-bi',
     tier: 'official',
-    labelAr: 'أداء الجهات والـ SLA',
+    labelAr: 'أداء الجهات ومستوى الخدمة SLA',
     labelEn: 'Agency & SLA Performance',
     descAr:
-      'لوحة تنفيذية للمسؤولين: مقارنة أداء الجهات الحكومية، الامتثال لـ 85% SLA، والتذاكر المتأخرة.',
+      'لوحة تنفيذية للمسؤولين: مقارنة أداء الجهات الحكومية، الامتثال لهدف 85% SLA، والبلاغات المتأخرة.',
     descEn:
       'Executive Official View: Agency resolution leaderboard, 85% SLA compliance gauge, and overdue tickets.',
   },
@@ -85,6 +87,7 @@ interface LivePowerBiEmbedProps {
   isCitizenMode?: boolean;
   headerActions?: React.ReactNode;
   onActiveUrlChange?: (url: string) => void;
+  onSwitchToBuiltIn?: () => void;
 }
 
 function ensureEdgeToEdgePowerBiUrl(rawUrl: string): string {
@@ -110,6 +113,7 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
   isCitizenMode = false,
   headerActions,
   onActiveUrlChange,
+  onSwitchToBuiltIn,
 }) => {
   const t = TRANSLATIONS[language];
   const isAr = language === 'ar';
@@ -407,6 +411,49 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
             isLoaded ? 'opacity-100' : 'opacity-0'
           }`}
         />
+      </div>
+
+      {/* Resilient Source Attribution & Embed Access Guidance */}
+      <div className="w-full max-w-[1400px] mx-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shrink-0">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <Info className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0 mt-0.5" />
+          <div className="min-w-0 space-y-0.5">
+            <div className="font-semibold text-[#0F172A] dark:text-white">
+              {isAr
+                ? `المصدر: Microsoft Power BI · ${activeDashboard.labelAr} · 928,384 سجل موثق`
+                : `Source: Microsoft Power BI · ${activeDashboard.labelEn} · 928,384 Verified Records`}
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+              {isAr
+                ? 'إذا طلب المتصفح تسجيل الدخول إلى Microsoft أو كانت ملفات الارتباط مقيّدة للعرض المضمّن، يمكنك فتح التقرير مباشرة في Power BI أو التبديل إلى الملخص المدمج المتزامن.'
+                : 'If Microsoft sign-in or browser privacy settings restrict the embedded frame, open this report directly in Power BI or switch to the synced built-in summary.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <a
+            href={activeDashboard.directUrl || activeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>{t.openFullReport}</span>
+          </a>
+          {onSwitchToBuiltIn && (
+            <button
+              type="button"
+              onClick={onSwitchToBuiltIn}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-xs font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-[#10B981]" />
+              <span>
+                {isAr ? 'الملخص المدمج المتزامن' : 'Synced Built-in Summary'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );

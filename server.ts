@@ -307,6 +307,30 @@ async function startServer() {
     };
   }
 
+  // Track models that hit a daily free-tier 429 cap so subsequent calls jump straight to the fallback model
+  const modelQuotaBlockedUntil = new Map<string, number>();
+
+  function isModelQuotaBlocked(model: string): boolean {
+    const until = modelQuotaBlockedUntil.get(model);
+    if (!until) return false;
+    if (Date.now() >= until) {
+      modelQuotaBlockedUntil.delete(model);
+      return false;
+    }
+    return true;
+  }
+
+  function markModelQuotaBlocked(model: string, err: unknown) {
+    const raw = err instanceof Error ? err.message : String(err);
+    const upper = raw.toUpperCase();
+    const isDailyLimit =
+      upper.includes('PERDAY') ||
+      upper.includes('PER DAY') ||
+      upper.includes('FREETIER');
+    const cooldownMs = isDailyLimit ? 15 * 60 * 1000 : 60 * 1000;
+    modelQuotaBlockedUntil.set(model, Date.now() + cooldownMs);
+  }
+
   async function sleep(ms: number) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -353,9 +377,12 @@ async function startServer() {
       };
     }
 
-    const modelsToTry = mapsLocation
+    const candidateModels = mapsLocation
       ? ['gemini-4-hydrogen']
       : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+    const availableModels = candidateModels.filter((m) => !isModelQuotaBlocked(m));
+    const modelsToTry =
+      availableModels.length > 0 ? availableModels : candidateModels;
 
     let lastErr: unknown = null;
 
@@ -380,6 +407,9 @@ async function startServer() {
         } catch (err: unknown) {
           lastErr = err;
           const parsed = parseGeminiError(err);
+          if (parsed.isQuotaOrToolLimit) {
+            markModelQuotaBlocked(model, err);
+          }
           const isLastModel = model === modelsToTry[modelsToTry.length - 1];
           if (parsed.isTransient && attempt < maxAttempts) {
             await sleep(450 * attempt);
@@ -401,6 +431,10 @@ async function startServer() {
     try {
       if (req.body?.mode === 'photo-report' && typeof req.body?.imageBase64 === 'string') {
         await handlePhotoReportRequest(req, res);
+        return;
+      }
+      if (req.body?.mode === 'normalize-report') {
+        await handleNormalizeReportRequest(req, res);
         return;
       }
 
@@ -1104,6 +1138,8 @@ Rules:
 - ${langDirective}
 - incidentTitle: concise 1-line summary (4-8 words).
 - additionalDetails: exactly 2 clear sentences describing visible hazard and safety impact.
+- incidentTitleEn: concise 1-line formal NYC 311 English summary (4-8 words, ALWAYS in English).
+- additionalDetailsEn: exactly 2 clear formal NYC 311 English sentences describing visible hazard and safety impact (ALWAYS in English).
 - confidenceScore: integer 0-100 reflecting visual certainty (below 65 if blurry/unclear/non-civic).
 - isCivicHazard: false if the image does not show a civic/street/building issue.`;
 
@@ -1134,6 +1170,8 @@ Rules:
           isCivicHazard: { type: Type.BOOLEAN },
           incidentTitle: { type: Type.STRING },
           additionalDetails: { type: Type.STRING },
+          incidentTitleEn: { type: Type.STRING },
+          additionalDetailsEn: { type: Type.STRING },
           confidenceNote: { type: Type.STRING },
         },
         required: [
@@ -1146,6 +1184,8 @@ Rules:
           'isCivicHazard',
           'incidentTitle',
           'additionalDetails',
+          'incidentTitleEn',
+          'additionalDetailsEn',
           'confidenceNote',
         ],
       };
@@ -1157,21 +1197,32 @@ Rules:
         },
       };
 
-      // Prioritize Gemini 4 Hydrogen Vision with strict JSON schema + resilient flash-lite fallback (with transient retry)
-      const visionModels = [
-        { name: 'gemini-4-hydrogen', timeoutMs: 22000 },
-        { name: 'gemini-3.1-flash-lite', timeoutMs: 22000 },
-        { name: 'gemini-4-hydrogen', timeoutMs: 22000, delayBeforeMs: 1200 },
-      ] as const;
+      // Use Gemini 4 Hydrogen Vision when available, automatically skipping straight to
+      // Gemini 3.1 Flash Lite when Hydrogen has hit its free-tier daily cap (20 req/day),
+      // and retrying Flash Lite (never re-hitting a quota-exhausted Hydrogen) on transient spikes.
+      const baseVisionModels: Array<{
+        name: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
+        timeoutMs: number;
+        delayBeforeMs?: number;
+      }> = isModelQuotaBlocked('gemini-4-hydrogen')
+        ? [
+            { name: 'gemini-3.1-flash-lite', timeoutMs: 22000 },
+            { name: 'gemini-3.1-flash-lite', timeoutMs: 22000, delayBeforeMs: 1200 },
+          ]
+        : [
+            { name: 'gemini-4-hydrogen', timeoutMs: 22000 },
+            { name: 'gemini-3.1-flash-lite', timeoutMs: 22000 },
+            { name: 'gemini-3.1-flash-lite', timeoutMs: 22000, delayBeforeMs: 1200 },
+          ];
       let structuredRaw = '';
-      let usedModel: string = 'gemini-4-hydrogen';
+      let usedModel: string = baseVisionModels[0].name;
       let lastErr: unknown = null;
 
-      for (let i = 0; i < visionModels.length; i += 1) {
-        const entry = visionModels[i];
-        const { name: model, timeoutMs } = entry;
-        if ('delayBeforeMs' in entry && entry.delayBeforeMs) {
-          await sleep(entry.delayBeforeMs);
+      for (let i = 0; i < baseVisionModels.length; i += 1) {
+        const entry = baseVisionModels[i];
+        const { name: model, timeoutMs, delayBeforeMs } = entry;
+        if (delayBeforeMs) {
+          await sleep(delayBeforeMs);
         }
         try {
           const cfg: Record<string, unknown> = {
@@ -1197,22 +1248,24 @@ Rules:
         } catch (err: unknown) {
           lastErr = err;
           const parsed = parseGeminiError(err);
+          if (parsed.isQuotaOrToolLimit) {
+            markModelQuotaBlocked(model, err);
+          }
           const rawMsg = err instanceof Error ? err.message.toUpperCase() : '';
           const canFallback =
             parsed.isTransient ||
             parsed.isQuotaOrToolLimit ||
             parsed.status === 404 ||
             rawMsg.includes('NOT_FOUND');
-          const hasNext = i < visionModels.length - 1;
+          const hasNext = i < baseVisionModels.length - 1;
           if (canFallback && hasNext) {
             console.warn(
-              `[photo-report] Model ${model} unavailable, falling back to next attempt.`
+              `[photo-report] Model ${model} unavailable (${parsed.status}), falling back to next attempt.`
             );
             continue;
           }
-          console.error(
-            `[photo-report] Model ${model} failed:`,
-            err instanceof Error ? err.message : err
+          console.warn(
+            `[photo-report] Model ${model} ended with HTTP ${parsed.status}: ${parsed.message}`
           );
           break;
         }
@@ -1235,6 +1288,8 @@ Rules:
         isCivicHazard?: boolean;
         incidentTitle?: string;
         additionalDetails?: string;
+        incidentTitleEn?: string;
+        additionalDetailsEn?: string;
         confidenceNote?: string;
       };
 
@@ -1305,17 +1360,231 @@ Rules:
         additionalDetails:
           (parsedJson.additionalDetails || '').trim() ||
           'Civic street hazard detected via AI photo inspection. Field crew verification is recommended before dispatch.',
+        incidentTitleEn:
+          (parsedJson.incidentTitleEn || '').trim() || safeComplaintType,
+        additionalDetailsEn:
+          (parsedJson.additionalDetailsEn || '').trim() ||
+          'Civic street hazard detected via AI photo inspection. Field crew verification is recommended before dispatch.',
         confidenceNote: (parsedJson.confidenceNote || '').trim(),
         model: usedModel,
       });
     } catch (err: unknown) {
-      console.error('Gemini photo report error:', err);
       const parsed = parseGeminiError(err);
+      if (parsed.isQuotaOrToolLimit || parsed.isTransient) {
+        console.warn(`[photo-report] Returning HTTP ${parsed.status}: ${parsed.message}`);
+      } else {
+        console.error('Gemini photo report error:', err);
+      }
       res.status(parsed.status).json({ error: parsed.message });
     }
   };
 
   app.post('/api/gemini/photo-report', handlePhotoReportRequest);
+
+  // Automatic English normalization for non-English 311 free-text fields (title & description)
+  const handleNormalizeReportRequest = async (
+    req: express.Request,
+    res: express.Response
+  ) => {
+    try {
+      const rawTitle =
+        typeof req.body?.title === 'string'
+          ? req.body.title.trim().slice(0, 400)
+          : '';
+      const rawDescription =
+        typeof req.body?.description === 'string'
+          ? req.body.description.trim().slice(0, 2000)
+          : '';
+      const sourceLanguage =
+        typeof req.body?.sourceLanguage === 'string'
+          ? req.body.sourceLanguage.trim().slice(0, 32)
+          : '';
+
+      if (!rawTitle && !rawDescription) {
+        res.status(400).json({
+          error: 'At least a complaint title or description is required.',
+        });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      const inputHasNonAscii = /[^\x20-\x7E\r\n\t]/.test(
+        `${rawTitle} ${rawDescription}`
+      );
+      const inputHasArabic = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(
+        `${rawTitle} ${rawDescription}`
+      );
+
+      const systemInstruction =
+        'Translate non-English NYC 311 complaint title and description into concise formal English (ASCII only). Preserve exact facts, locations, and numbers; never add details or leave Arabic/non-Latin text.';
+
+      const prompt = [
+        'Return JSON with `normalizedTitle` (brief headline), `normalizedDescription` (clear factual English), and `wasTranslated` (boolean).',
+        sourceLanguage ? `UI lang: ${sourceLanguage}` : '',
+        `title: ${JSON.stringify(rawTitle)}`,
+        `description: ${JSON.stringify(rawDescription)}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          normalizedTitle: { type: Type.STRING },
+          normalizedDescription: { type: Type.STRING },
+          wasTranslated: { type: Type.BOOLEAN },
+        },
+        required: ['normalizedTitle', 'normalizedDescription', 'wasTranslated'],
+      };
+
+      // Prioritize high-quota Gemini 3.1 Flash Lite with 20s timeout (matching voice/photo routes)
+      // so responses complete reliably on Attempt 1 without premature DEADLINE_EXCEEDED timeouts.
+      const attemptPlan: Array<{
+        model: 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
+        timeoutMs: number;
+        delayBeforeMs?: number;
+      }> = isModelQuotaBlocked('gemini-4-hydrogen')
+        ? [
+            { model: 'gemini-3.1-flash-lite', timeoutMs: 25000 },
+            { model: 'gemini-3.1-flash-lite', timeoutMs: 25000, delayBeforeMs: 1000 },
+          ]
+        : [
+            { model: 'gemini-3.1-flash-lite', timeoutMs: 25000 },
+            { model: 'gemini-4-hydrogen', timeoutMs: 20000 },
+            { model: 'gemini-3.1-flash-lite', timeoutMs: 25000, delayBeforeMs: 1000 },
+          ];
+      let parsedResult: {
+        normalizedTitle: string;
+        normalizedDescription: string;
+        wasTranslated: boolean;
+      } | null = null;
+      let usedModel = '';
+      let lastErr: unknown = null;
+
+      for (let i = 0; i < attemptPlan.length; i++) {
+        const { model, timeoutMs, delayBeforeMs } = attemptPlan[i];
+        try {
+          if (delayBeforeMs) {
+            await sleep(delayBeforeMs);
+          }
+          const config: Record<string, unknown> = {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema,
+          };
+          if (model === 'gemini-4-hydrogen') {
+            config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+          }
+
+          const result = await withTimeout(
+            ai.models.generateContent({
+              model,
+              contents: prompt,
+              config,
+            }),
+            timeoutMs
+          );
+
+          const rawText = result.text?.trim();
+          if (!rawText) {
+            throw new Error(`Model ${model} returned an empty response.`);
+          }
+
+          const cleanedJson = rawText
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          const candidate = JSON.parse(cleanedJson) as {
+            normalizedTitle?: string;
+            normalizedDescription?: string;
+            wasTranslated?: boolean;
+          };
+
+          const candidateTitle =
+            typeof candidate.normalizedTitle === 'string' &&
+            candidate.normalizedTitle.trim()
+              ? candidate.normalizedTitle.trim().slice(0, 400)
+              : rawTitle;
+          const candidateDescription =
+            typeof candidate.normalizedDescription === 'string' &&
+            candidate.normalizedDescription.trim()
+              ? candidate.normalizedDescription.trim().slice(0, 2000)
+              : rawDescription;
+
+          // Guard against models echoing Arabic back untranslated
+          const outputStillArabic =
+            /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(
+              `${candidateTitle} ${candidateDescription}`
+            );
+          if (inputHasArabic && outputStillArabic) {
+            throw new Error(
+              `UNTRANSLATED_OUTPUT: Model ${model} returned Arabic characters instead of English.`
+            );
+          }
+
+          parsedResult = {
+            normalizedTitle: candidateTitle,
+            normalizedDescription: candidateDescription,
+            wasTranslated: Boolean(
+              candidate.wasTranslated ||
+                inputHasNonAscii ||
+                candidateTitle !== rawTitle ||
+                candidateDescription !== rawDescription
+            ),
+          };
+          usedModel = model;
+          break;
+        } catch (err: unknown) {
+          lastErr = err;
+          const parsed = parseGeminiError(err);
+          if (parsed.isQuotaOrToolLimit) {
+            markModelQuotaBlocked(model, err);
+          }
+          const rawMsg = err instanceof Error ? err.message.toUpperCase() : '';
+          const canFallback =
+            parsed.isTransient ||
+            parsed.isQuotaOrToolLimit ||
+            parsed.status === 404 ||
+            rawMsg.includes('NOT_FOUND') ||
+            rawMsg.includes('UNTRANSLATED_OUTPUT') ||
+            rawMsg.includes('EMPTY RESPONSE') ||
+            err instanceof SyntaxError;
+          if (canFallback && i < attemptPlan.length - 1) {
+            console.log(
+              `[normalize-report] Attempt ${i + 1} (${model}) retrying via next fallback (${parsed.status}).`
+            );
+            continue;
+          }
+          console.warn(
+            `[normalize-report] Attempt ${i + 1} (${model}) ended with HTTP ${parsed.status}: ${parsed.message}`
+          );
+          break;
+        }
+      }
+
+      if (!parsedResult) {
+        if (lastErr) throw lastErr;
+        throw new Error('Empty normalization response from Gemini.');
+      }
+
+      res.json({
+        normalizedTitle: parsedResult.normalizedTitle,
+        normalizedDescription: parsedResult.normalizedDescription,
+        wasTranslated: parsedResult.wasTranslated,
+        model: usedModel,
+      });
+    } catch (err: unknown) {
+      const parsed = parseGeminiError(err);
+      if (parsed.isQuotaOrToolLimit || parsed.isTransient) {
+        console.warn(`[normalize-report] Returning HTTP ${parsed.status}: ${parsed.message}`);
+      } else {
+        console.error('Gemini report normalization error:', err);
+      }
+      res.status(parsed.status).json({ error: parsed.message });
+    }
+  };
+
+  app.post('/api/gemini/normalize-report', handleNormalizeReportRequest);
 
   // Guarantee /api/* never falls through to SPA index.html with HTTP 200
   app.all('/api/*', (req, res) => {

@@ -389,8 +389,8 @@ export const CityExplorerGoogleMap: React.FC<CityExplorerGoogleMapProps> = ({
             <div className="space-y-1">
               <div className="text-xs font-semibold text-[#10B981]">
                 {language === 'ar'
-                  ? 'تحليل الذكاء الاصطناعي للمنطقة · AI Neighborhood Hotspot & Emergency Brief'
-                  : 'AI Neighborhood Hotspot & Emergency Brief · تحليل الذكاء الاصطناعي للمنطقة'}
+                  ? 'تحليل الذكاء الاصطناعي للمنطقة والطوارئ'
+                  : 'AI Neighborhood Hotspot & Emergency Brief'}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 {language === 'ar'

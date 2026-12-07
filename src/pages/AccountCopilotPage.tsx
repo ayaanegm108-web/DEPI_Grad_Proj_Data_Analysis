@@ -293,7 +293,9 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
     if (!url || !/^https?:\/\//i.test(url)) {
       setWebhookStatus({
         ok: false,
-        message: 'Enter a valid https:// n8n Webhook URL before testing.',
+        message: isAr
+          ? 'أدخل رابط n8n Webhook يبدأ بـ https:// قبل الاختبار.'
+          : 'Enter a valid https:// n8n Webhook URL before testing.',
       });
       return;
     }
@@ -322,19 +324,24 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
       if (res.ok) {
         setWebhookStatus({
           ok: true,
-          message: `Connected! Webhook responded with HTTP ${res.status}. Switch Copilot Mode to "Custom n8n Webhook" to route the floating drawer here.`,
+          message: isAr
+            ? `تم الاتصال بنجاح! استجاب الرابط بالحالة HTTP ${res.status}. اختر وضع "رابط n8n Webhook مخصص" لتوجيه الدرج الذكي إليه.`
+            : `Connected! Webhook responded with HTTP ${res.status}. Switch Copilot Mode to "Custom n8n Webhook" to route the floating drawer here.`,
         });
       } else {
         setWebhookStatus({
           ok: false,
-          message: `Endpoint reachable but returned HTTP ${res.status}. Verify your n8n Webhook node is listening for POST requests.`,
+          message: isAr
+            ? `تم الوصول للرابط لكنه أعاد الحالة HTTP ${res.status}. تأكد من تفعيل عقدة Webhook لطلبات POST.`
+            : `Endpoint reachable but returned HTTP ${res.status}. Verify your n8n Webhook node is listening for POST requests.`,
         });
       }
     } catch {
       setWebhookStatus({
         ok: false,
-        message:
-          'Saved URL, but browser fetch failed (network offline or CORS blocked by webhook host).',
+        message: isAr
+          ? 'تم حفظ الرابط، لكن فشل الاتصال من المتصفح (تحقق من الإنترنت أو إعدادات CORS).'
+          : 'Saved URL, but browser fetch failed (network offline or CORS blocked by webhook host).',
       });
     } finally {
       setTestingWebhook(false);
@@ -369,7 +376,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
             <button
               type="button"
               onClick={() => setSaveToast(null)}
-              aria-label="Dismiss notification"
+              aria-label={isAr ? 'إغلاق الإشعار' : 'Dismiss notification'}
               className="p-0.5 text-slate-400 hover:text-white cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
@@ -385,7 +392,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 : 'Municipal Command Configuration · n8n Webhook & AI Copilot Engine'}
             </p>
             <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
-              {isAr ? 'إعدادات الجهة والـ AI' : 'Agency & Copilot Settings'}
+              {isAr ? 'إعدادات الجهة والمساعد الذكي' : 'Agency & Copilot Settings'}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
               {isAr
@@ -493,7 +500,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                   onChange={(e) =>
                     setDraft({ ...draft, n8nApiHeader: e.target.value })
                   }
-                  placeholder="Optional authentication header"
+                  placeholder={isAr ? 'رمز مصادقة اختياري للترويسة' : 'Optional authentication header'}
                   className="w-full px-3 py-2 text-xs font-mono-tabular rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
                 />
               </div>
@@ -553,7 +560,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 <div>
                   <h2 className="text-base font-bold text-[#0F172A] dark:text-white">
                     {isAr
-                      ? 'استيراد ومزامنة إحصاءات Power BI (Import / Sync Stats JSON)'
+                      ? 'استيراد ومزامنة إحصاءات Power BI (JSON)'
                       : 'Import / Sync Power BI Stats JSON'}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -821,7 +828,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
           <button
             type="button"
             onClick={() => setSaveToast(null)}
-            aria-label="Dismiss notification"
+            aria-label={isAr ? 'إغلاق الإشعار' : 'Dismiss notification'}
             className="p-0.5 text-slate-400 hover:text-white cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
@@ -962,9 +969,6 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                           <div className="text-[11px] font-bold text-[#0F172A] dark:text-white">
                             {isAr ? animal.labelAr : animal.labelEn}
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                            {isAr ? animal.labelEn : animal.labelAr}
-                          </div>
                         </div>
                       </button>
                     );
@@ -1020,7 +1024,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                      Role / Title
+                      {isAr ? 'المسمى الوظيفي' : 'Role / Title'}
                     </label>
                     <input
                       type="text"
@@ -1033,7 +1037,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                      Agency / Community Board
+                      {isAr ? 'الجهة / المجلس المجتمعي' : 'Agency / Community Board'}
                     </label>
                     <input
                       type="text"
@@ -1159,7 +1163,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 </div>
                 <div className="sm:col-span-4">
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    {t.profileZipCode} (5 digits)
+                    {t.profileZipCode} ({isAr ? '5 أرقام' : '5 digits'})
                   </label>
                   <input
                     type="text"

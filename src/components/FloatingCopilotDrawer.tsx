@@ -103,7 +103,7 @@ function createWelcomeMessage(
       language === 'ar'
         ? `مرحباً بك في **مساعد سيتي بالس الذكي (Ask City Pulse AI)**. أنا خبير التحليلات البلدية المعتمد على **928,384 سجل موثق — أكثر من 900 ألف بلاغ** من NYC 311 عبر 4 قطاعات رئيسية (المياه والصرف، الطرق والمرور، الإسكان والمباني، والصحة العامة والبيئة) — نسبة الإغلاق **${resolutionRatePct.toFixed(1)}%** ومتوسط الانتظار **${avgWaitTimeHrs.toFixed(2)} ساعة**. اختر أحد الأسئلة السريعة أدناه أو اكتب استفسارك بالعربية أو الإنجليزية.`
         : `Welcome to **Ask City Pulse AI**. I am your municipal analytics assistant modeled on **928,384 Verified Records** from NYC 311 across 4 sectors (**Water & Sewer**, **Roads & Traffic**, **Housing & Buildings**, and **Public Health & Environment**) — **${resolutionRatePct.toFixed(1)}%** closure rate and **${avgWaitTimeHrs.toFixed(2)} hrs** avg wait. Click a quick prompt below or ask in English or Arabic.`,
-    timestamp: 'Now',
+    timestamp: language === 'ar' ? 'الآن' : 'Now',
     source: 'gemini-4-hydrogen',
     mapsGrounded: false,
   };
@@ -353,7 +353,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
       {/* Chat Drawer */}
       {open && (
         <aside
-          aria-label="City Pulse AI Copilot"
+          aria-label={language === 'ar' ? 'مساعد سيتي بالس الذكي' : 'City Pulse AI Copilot'}
           className={`fixed bottom-5 z-50 w-[min(430px,calc(100vw-2rem))] h-[570px] flex flex-col rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden ${
             isRtl ? 'left-5' : 'right-5'
           }`}
@@ -366,7 +366,9 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               </div>
               <div className="text-[11px] text-slate-300 truncate">
                 {usingWebhook
-                  ? 'n8n Webhook Mode · Custom Endpoint'
+                  ? language === 'ar'
+                    ? 'وضع n8n Webhook · نقطة ربط مخصصة'
+                    : 'n8n Webhook Mode · Custom Endpoint'
                   : language === 'ar'
                   ? '928,384 سجل موثق — أكثر من 900 ألف بلاغ · 4 قطاعات'
                   : '928,384 Verified Records · 4 Municipal Sectors'}
@@ -384,7 +386,11 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
                   }}
                   title={
                     activeRole === 'official'
-                      ? 'Agency & Copilot Settings'
+                      ? language === 'ar'
+                        ? 'إعدادات الجهة والمساعد الذكي'
+                        : 'Agency & Copilot Settings'
+                      : language === 'ar'
+                      ? 'ملف المواطن والتفضيلات'
                       : 'Citizen Profile & Preferences'
                   }
                   className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
@@ -403,7 +409,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
                     ),
                   ])
                 }
-                title="Reset conversation"
+                title={language === 'ar' ? 'إعادة ضبط المحادثة' : 'Reset conversation'}
                 className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -411,7 +417,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Close copilot drawer"
+                aria-label={language === 'ar' ? 'إغلاق المساعد الذكي' : 'Close copilot drawer'}
                 className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -473,7 +479,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
                   {m.source === 'system-error' && (
                     <div className="flex items-center gap-1 font-semibold mb-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>Service Notice</span>
+                      <span>{language === 'ar' ? 'تنبيه الخدمة' : 'Service Notice'}</span>
                     </div>
                   )}
 
@@ -493,7 +499,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
                   {m.groundingLinks && m.groundingLinks.length > 0 && (
                     <div className="mt-2.5 pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1">
                       <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                        Google Maps Sources
+                        {language === 'ar' ? 'مصادر خرائط Google' : 'Google Maps Sources'}
                       </div>
                       <div className="flex flex-col gap-1">
                         {m.groundingLinks.map((link) => (
@@ -518,9 +524,13 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
                   {m.source === 'n8n-webhook'
                     ? 'n8n Webhook'
                     : m.source === 'system-error'
-                    ? 'Error'
+                    ? language === 'ar'
+                      ? 'خطأ'
+                      : 'Error'
                     : m.mapsGrounded
-                    ? 'Gemini 4 · Maps Grounded'
+                    ? language === 'ar'
+                      ? 'Gemini 4 · مرتبط بالخرائط'
+                      : 'Gemini 4 · Maps Grounded'
                     : 'Gemini 4 · NYC 311'}
                 </div>
               </div>
@@ -593,7 +603,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               disabled={sending || !input.trim()}
               style={{ backgroundColor: 'var(--cp-accent)' }}
               className="px-3 py-2 rounded-md text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-              aria-label="Send message"
+              aria-label={language === 'ar' ? 'إرسال الرسالة' : 'Send message'}
             >
               <Send className="w-4 h-4" />
             </button>

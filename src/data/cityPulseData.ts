@@ -1,4 +1,8 @@
 import { BoroughId, IncidentCategory } from '../types';
+import {
+  needsEnglishNormalization,
+  normalizeReportTextToEnglish,
+} from '../utils/normalizeReportText';
 
 export const GOOGLE_SHEET_WEBHOOK_URL =
   'https://script.google.com/macros/s/AKfycbxiyvDv0yTG6WNu_df9YhLNC5wVFn60NJ4yRjuPisjIaikZPZYHpUDni3aLXjW0QOc/exec';
@@ -695,6 +699,24 @@ export async function syncComplaintToGoogleSheet(
     };
   }
 
+  let finalPayload = payload;
+  if (
+    needsEnglishNormalization(
+      payload['Incident Title'],
+      payload.Descriptor
+    )
+  ) {
+    const normalized = await normalizeReportTextToEnglish(
+      payload['Incident Title'],
+      payload.Descriptor
+    );
+    finalPayload = {
+      ...payload,
+      'Incident Title': normalized.title || payload['Incident Title'],
+      Descriptor: normalized.description || payload.Descriptor,
+    };
+  }
+
   try {
     await fetch(targetUrl, {
       method: 'POST',
@@ -702,7 +724,7 @@ export async function syncComplaintToGoogleSheet(
       headers: {
         'Content-Type': 'text/plain;charset=utf-8',
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(finalPayload),
     });
     return {
       synced: true,

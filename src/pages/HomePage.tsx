@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { AppRole, Language, PageId, ThemeSettings } from '../types';
 import { useCityData } from '../context/CityDataContext';
-import { TRANSLATIONS } from '../i18n';
+import { TRANSLATIONS, localizeSeverity, localizeStatus } from '../i18n';
 import { CityPulseLogo } from '../components/CityPulseLogo';
 import { ProximitySafetyRadarBanner } from '../components/ProximitySafetyRadarBanner';
 
@@ -136,25 +136,33 @@ const ACADEMY_BOROUGHS = [
     name: 'Manhattan',
     nameAr: 'مانهاتن',
     levels: 'Levels 01–03',
+    levelsAr: 'المستويات 01–03',
     agencies: 'NYPD · DSNY · Parking',
+    agenciesAr: 'NYPD · DSNY · المرور',
   },
   {
     name: 'The Bronx',
     nameAr: 'برونكس',
     levels: 'Levels 04–06',
+    levelsAr: 'المستويات 04–06',
     agencies: 'DOT · HPD · FDNY Gas',
+    agenciesAr: 'DOT · HPD · طوارئ الغاز FDNY',
   },
   {
     name: 'Brooklyn',
     nameAr: 'بروكلين',
     levels: 'Levels 07–09',
+    levelsAr: 'المستويات 07–09',
     agencies: 'ConEd · Parks · TLC',
+    agenciesAr: 'ConEd · الحدائق · TLC',
   },
   {
     name: 'Queens',
     nameAr: 'كوينز',
     levels: 'Levels 10–12',
+    levelsAr: 'المستويات 10–12',
     agencies: 'DEP · DOB · Master',
+    agenciesAr: 'DEP · DOB · التحدي النهائي',
   },
 ];
 
@@ -250,6 +258,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </span>
                   )}
                 </div>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  {t.kpiTotalTicketsCaption}
+                </p>
               </div>
 
               <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D16]/70">
@@ -260,6 +271,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <div className="mt-2 text-2xl sm:text-3xl font-bold font-mono-tabular text-[#059669] dark:text-[#10B981]">
                   {metrics.resolutionRatePct.toFixed(1)}%
                 </div>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  {t.kpiResolutionRateCaption}
+                </p>
               </div>
 
               <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D16]/70">
@@ -270,6 +284,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <div className="mt-2 text-2xl sm:text-3xl font-bold font-mono-tabular text-[#0284C7] dark:text-[#38BDF8]">
                   {metrics.avgWaitTimeHrs.toFixed(2)} {t.kpiHoursUnit}
                 </div>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  {t.kpiAvgResolutionTimeCaption}
+                </p>
               </div>
 
               <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D16]/70">
@@ -280,6 +297,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <div className="mt-2 text-2xl sm:text-3xl font-bold font-mono-tabular text-[#0F172A] dark:text-white">
                   {activeOpenCount}
                 </div>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  {t.kpiOpenReportsCaption}
+                </p>
               </div>
             </div>
           </section>
@@ -337,7 +357,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                             })
                           }
                           className="relative w-14 h-14 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 group cursor-pointer"
-                          title="View attached photo evidence"
+                          title={
+                            isAr
+                              ? 'عرض صورة الدليل المرفقة'
+                              : 'View attached photo evidence'
+                          }
                         >
                           <img
                             src={ticket.evidencePreviewUrl}
@@ -362,7 +386,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           <span
                             className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${severityClass}`}
                           >
-                            {ticket.severity}
+                            {localizeSeverity(ticket.severity, language)}
                           </span>
                         </div>
 
@@ -383,7 +407,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                     <div className="flex items-center sm:flex-col sm:items-end justify-between gap-1 shrink-0">
                       <span className={`text-xs font-bold ${statusClass}`}>
-                        {ticket.status}
+                        {localizeStatus(ticket.status, language)}
                       </span>
                       <span className="text-[11px] font-mono-tabular text-slate-400">
                         {ticket.confirmations} {isAr ? 'تأكيد' : 'confirmations'}
@@ -520,7 +544,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="mt-10 pt-8 border-t border-slate-800/90 grid grid-cols-2 lg:grid-cols-4 gap-6">
             <div>
               <div className="text-xs text-slate-400">
-                {isAr ? 'إجمالي بلاغات 311' : 'Total 311 Requests'}
+                {isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
               </div>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="text-2xl sm:text-3xl font-bold text-white font-mono-tabular">
@@ -532,22 +556,37 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </span>
                 )}
               </div>
+              <p className="mt-1 text-[11px] text-slate-400 leading-snug">
+                {isAr
+                  ? 'إجمالي بلاغات 311 المسجّلة في النطاق المحدد'
+                  : 'Total logged 311 service tickets in scope'}
+              </p>
             </div>
             <div>
               <div className="text-xs text-slate-400">
-                {isAr ? 'معدل الإغلاق والحل' : 'Resolution Rate'}
+                {isAr ? 'معدل الإغلاق والحل (%)' : 'Resolution Rate %'}
               </div>
               <div className="mt-1 text-2xl sm:text-3xl font-bold text-[#10B981] font-mono-tabular">
                 {metrics.resolutionRatePct.toFixed(1)}%
               </div>
+              <p className="mt-1 text-[11px] text-slate-400 leading-snug">
+                {isAr
+                  ? 'نسبة البلاغات المغلقة من إجمالي بلاغات 311'
+                  : 'Share of closed tickets out of total 311 tickets'}
+              </p>
             </div>
             <div>
               <div className="text-xs text-slate-400">
-                {isAr ? 'متوسط وقت الانتظار' : 'Avg Wait Time'}
+                {isAr ? 'متوسط زمن الإغلاق (ساعات)' : 'Avg. Resolution Time (Hrs)'}
               </div>
               <div className="mt-1 text-2xl sm:text-3xl font-bold text-[#38BDF8] font-mono-tabular">
                 {metrics.avgWaitTimeHrs.toFixed(2)} {isAr ? 'ساعة' : 'hrs'}
               </div>
+              <p className="mt-1 text-[11px] text-slate-400 leading-snug">
+                {isAr
+                  ? 'متوسط الوقت من فتح البلاغ حتى إغلاقه (بالساعات)'
+                  : 'Average time from creation to closure (hrs)'}
+              </p>
             </div>
             <div>
               <div className="text-xs text-slate-400">
@@ -556,6 +595,11 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="mt-1 text-2xl sm:text-3xl font-bold text-white font-mono-tabular">
                 12 {isAr ? 'مستوى' : 'Levels'}
               </div>
+              <p className="mt-1 text-[11px] text-slate-400 leading-snug">
+                {isAr
+                  ? 'تدريبات تفاعلية ثلاثية الأبعاد للسلامة المدنية'
+                  : 'Interactive 3D civic hazard drills'}
+              </p>
             </div>
           </div>
         </div>
@@ -696,8 +740,8 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="lg:col-span-8 p-7 sm:p-10 space-y-5">
               <div className="text-xs font-mono-tabular font-semibold uppercase tracking-wider text-[#38BDF8]">
                 {isAr
-                  ? 'أكاديمية السلامة الميدانية · محرك THREE.JS مدمج في التبويب B'
-                  : 'NATIVE 3D SIMULATION · CITIZEN PORTAL TAB B'}
+                  ? 'أكاديمية السلامة الميدانية · محاكاة ثلاثية الأبعاد مدمجة'
+                  : 'NATIVE 3D SIMULATION · CITIZEN SAFETY ACADEMY'}
               </div>
 
               <h2
@@ -725,10 +769,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                       {isAr ? b.nameAr : b.name}
                     </div>
                     <div className="mt-1 text-[11px] font-mono-tabular text-[#10B981]">
-                      {b.levels}
+                      {isAr ? b.levelsAr : b.levels}
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-400">
-                      {b.agencies}
+                      {isAr ? b.agenciesAr : b.agencies}
                     </div>
                   </div>
                 ))}
@@ -742,8 +786,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </div>
                 <div className="text-sm font-semibold text-white">
                   {isAr
-                    ? 'العب مباشرة داخل بوابة المواطن (التبويب B)'
-                    : 'Playable Natively in Tab B'}
+                    ? 'العب مباشرة داخل بوابة المواطن والأكاديمية'
+                    : 'Playable Natively in Citizen Academy'}
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
                   {isAr

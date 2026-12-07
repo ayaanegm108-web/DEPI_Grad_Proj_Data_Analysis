@@ -47,18 +47,47 @@ interface TopNavProps {
   onUpdateTheme: (patch: Partial<ThemeSettings>) => void;
 }
 
-const ACCENT_OPTIONS: Array<{ id: AccentTheme; label: string; swatch: string }> = [
-  { id: 'emerald', label: 'Pulse Emerald', swatch: '#10B981' },
-  { id: 'cobalt', label: 'Civic Cobalt', swatch: '#1D4ED8' },
-  { id: 'teal', label: 'Municipal Teal', swatch: '#0F766E' },
-  { id: 'amber', label: 'Transit Amber', swatch: '#B45309' },
-  { id: 'crimson', label: 'FDNY Crimson', swatch: '#B91C1C' },
+const ACCENT_OPTIONS: Array<{
+  id: AccentTheme;
+  label: string;
+  labelAr: string;
+  swatch: string;
+}> = [
+  { id: 'emerald', label: 'Pulse Emerald', labelAr: 'زمردي حيوي', swatch: '#10B981' },
+  { id: 'cobalt', label: 'Civic Cobalt', labelAr: 'أزرق مدني', swatch: '#1D4ED8' },
+  { id: 'teal', label: 'Municipal Teal', labelAr: 'فيروزي بلدي', swatch: '#0F766E' },
+  { id: 'amber', label: 'Transit Amber', labelAr: 'كهرماني مروري', swatch: '#B45309' },
+  { id: 'crimson', label: 'FDNY Crimson', labelAr: 'قرمزي للطوارئ', swatch: '#B91C1C' },
 ];
 
-const FONT_PRESETS: Array<{ id: FontPreset; label: string; detail: string }> = [
-  { id: 'institutional', label: 'Institutional Sans', detail: 'Plus Jakarta Sans + Public Sans' },
-  { id: 'modern', label: 'Civic Geometric', detail: 'Manrope + DM Sans' },
-  { id: 'editorial', label: 'Archival Editorial', detail: 'Outfit + Source Serif 4' },
+const FONT_PRESETS: Array<{
+  id: FontPreset;
+  label: string;
+  labelAr: string;
+  detail: string;
+  detailAr: string;
+}> = [
+  {
+    id: 'institutional',
+    label: 'Institutional Sans',
+    labelAr: 'خط مؤسسي قياسي',
+    detail: 'Plus Jakarta Sans + Public Sans',
+    detailAr: 'خط واضح ومريح للتقارير الرسمية',
+  },
+  {
+    id: 'modern',
+    label: 'Civic Geometric',
+    labelAr: 'خط هندسي حديث',
+    detail: 'Manrope + DM Sans',
+    detailAr: 'خط عصري للوحات التحكم التفاعلية',
+  },
+  {
+    id: 'editorial',
+    label: 'Archival Editorial',
+    labelAr: 'خط تحريري أرشيفي',
+    detail: 'Outfit + Source Serif 4',
+    detailAr: 'خط كلاسيكي للقراءة المطوّلة والأبحاث',
+  },
 ];
 
 const FONT_SCALES: Array<{ id: FontScale; label: string }> = [
@@ -104,7 +133,7 @@ const ROLE_OPTIONS: Array<{
     short: 'Researcher',
     shortAr: 'باحث بيانات',
     summary: 'Data Trends & Heatmaps · Star Schema Lab (928,384) · Open Data',
-    summaryAr: 'مستكشف البيانات والأنماط · مختبر Schema (928,384) · البيانات المفتوحة',
+    summaryAr: 'مستكشف البيانات والأنماط · مختبر مخطط النجمة (928,384) · البيانات المفتوحة',
     icon: Database,
   },
 ];
@@ -186,7 +215,7 @@ export const TopNav: React.FC<TopNavProps> = ({
         },
         {
           id: 'official_settings',
-          label: isAr ? 'إعدادات الجهة والـ AI' : 'Agency & Copilot Settings',
+          label: isAr ? 'إعدادات الجهة والمساعد' : 'Agency & Copilot Settings',
         },
       ]
     : isResearcher
@@ -197,7 +226,7 @@ export const TopNav: React.FC<TopNavProps> = ({
         },
         {
           id: 'researcher_schema',
-          label: isAr ? 'مختبر البيانات والـ Schema' : 'Dataset & Star Schema Lab',
+          label: isAr ? 'مختبر البيانات ومخطط النجمة' : 'Dataset & Star Schema Lab',
         },
         {
           id: 'analytics',
@@ -247,21 +276,21 @@ export const TopNav: React.FC<TopNavProps> = ({
   return (
     <div className="sticky top-0 z-30 bg-[#F8FAFC] dark:bg-[#090D16] border-b border-slate-200 dark:border-slate-800/90">
       {/* Strict 3-Zone Top Bar */}
-      <header className="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
+      <header className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 h-16 flex items-center justify-between gap-3 xl:gap-5">
         {/* Zone 1: Brand Title + Skyline Pulse Logo */}
         <button
           type="button"
           onClick={() => handleSelectPage(defaultHomeForRole)}
-          className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-[#0F172A] dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-500"
+          className="inline-flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-[#0F172A] dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-500"
         >
           <span>{t.brandName}</span>
-          <CityPulseLogo className="h-9 w-auto shrink-0" />
+          <CityPulseLogo className="h-8 sm:h-9 w-auto shrink-0" />
         </button>
 
-        {/* Zone 2: 5 concise single-line nav links */}
+        {/* Zone 2: Concise single-line nav links */}
         <nav
-          aria-label="Primary"
-          className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300"
+          aria-label={isAr ? 'التنقل الرئيسي' : 'Primary'}
+          className="hidden lg:flex items-center justify-center gap-4 xl:gap-6 min-w-0 text-[13px] xl:text-sm font-medium text-slate-600 dark:text-slate-300"
         >
           {navItems.map((item) => {
             const isActive = activePage === item.id;
@@ -289,7 +318,7 @@ export const TopNav: React.FC<TopNavProps> = ({
         </nav>
 
         {/* Zone 3: Government Dispatch Inbox (Official only) + Switch Role / Account Trigger + Mobile Menu */}
-        <div className="relative flex items-center gap-2.5 shrink-0">
+        <div className="relative flex items-center gap-2 shrink-0">
           {isOfficial && (
             <button
               type="button"
@@ -347,7 +376,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 
             {notifMenuOpen && (
               <div
-                className={`absolute top-full mt-2.5 w-[330px] sm:w-[390px] rounded-xl border border-slate-200/85 dark:border-slate-700/80 bg-white/95 dark:bg-[#0B1222]/95 backdrop-blur-xl shadow-2xl shadow-slate-900/20 dark:shadow-black/60 z-50 overflow-hidden ${
+                className={`absolute top-full mt-2.5 w-[330px] sm:w-[390px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200/85 dark:border-slate-700/80 bg-white/95 dark:bg-[#0B1222]/95 backdrop-blur-xl shadow-2xl shadow-slate-900/20 dark:shadow-black/60 z-50 overflow-hidden ${
                   isAr ? 'left-0' : 'right-0'
                 }`}
               >
@@ -434,7 +463,9 @@ export const TopNav: React.FC<TopNavProps> = ({
                                     <div className="text-xs font-bold text-red-900 dark:text-red-100 leading-snug">
                                       ⚠️ {localizedTitle}
                                       {typeof item.distanceM === 'number'
-                                        ? ` — ${item.distanceM}m ${t.notifAwaySuffix}`
+                                        ? isAr
+                                          ? ` — ${item.distanceM} ${t.notifAwaySuffix}`
+                                          : ` — ${item.distanceM}${t.notifAwaySuffix.startsWith('m') ? '' : ' '}${t.notifAwaySuffix}`
                                         : ''}
                                     </div>
                                     <div className="text-[11px] text-red-800/80 dark:text-red-200/80 mt-0.5 truncate">
@@ -563,21 +594,23 @@ export const TopNav: React.FC<TopNavProps> = ({
               setNotifMenuOpen(false);
             }}
             aria-expanded={roleMenuOpen}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-md border border-slate-300 dark:border-slate-700 bg-[#0F172A] text-white dark:bg-[#111827] dark:text-white hover:bg-slate-800 dark:hover:bg-slate-800 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label={`${activeRoleShort} — ${t.switchRoleAccount}`}
+            title={t.switchRoleAccount}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md border border-slate-300 dark:border-slate-700 bg-[#0F172A] text-white dark:bg-[#111827] dark:text-white hover:bg-slate-800 dark:hover:bg-slate-800 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer max-w-[200px]"
           >
-            <span className="text-[#38BDF8] font-medium">
+            <activeRoleMeta.icon className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+            <span className="hidden xl:inline text-[11px] font-normal text-slate-400">
+              {isAr ? 'الدور:' : 'Role:'}
+            </span>
+            <span className="text-[#38BDF8] font-semibold truncate">
               {activeRoleShort}
             </span>
-            <span className="text-slate-500" aria-hidden="true">
-              /
-            </span>
-            <span>{t.switchRoleAccount}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           </button>
 
           {roleMenuOpen && (
             <div
-              className={`absolute top-full mt-2 w-80 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-xl z-50 overflow-hidden ${
+              className={`absolute top-full mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-xl z-50 overflow-hidden ${
                 theme.language === 'ar' ? 'left-0' : 'right-0'
               }`}
             >
@@ -597,7 +630,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                 <button
                   type="button"
                   onClick={() => setRoleMenuOpen(false)}
-                  aria-label="Close role menu"
+                  aria-label={isAr ? 'إغلاق قائمة الأدوار' : 'Close role menu'}
                   className="p-1 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -661,7 +694,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                       <span>
                         {isOfficial
                           ? isAr
-                            ? 'إعدادات الجهة والـ AI'
+                            ? 'إعدادات الجهة والمساعد الذكي'
                             : 'Agency & Copilot Settings'
                           : t.navAccount}
                       </span>
@@ -678,7 +711,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label="Toggle navigation menu"
+            aria-label={isAr ? 'فتح قائمة التنقل' : 'Toggle navigation menu'}
             className="lg:hidden p-2 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -688,15 +721,15 @@ export const TopNav: React.FC<TopNavProps> = ({
 
       {/* Workspace Utility Strip: Active Role Summary + Dark Mode + EN/AR RTL + Theme/Font Customizer */}
       <div className="bg-slate-100/80 dark:bg-[#0D1322] border-t border-slate-200 dark:border-slate-800/80">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="text-slate-600 dark:text-slate-400 font-medium truncate flex items-center gap-2">
-            <span>
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="min-w-0 flex-1 text-slate-600 dark:text-slate-400 font-medium flex items-center gap-2">
+            <span className="truncate">
               {theme.language === 'ar'
-                ? `بوابة نيويورك 311 · ${metrics.totalRequests.toLocaleString()} سجل موثق — أكثر من 900 ألف بلاغ · الدور النشط: ${activeRoleMeta.labelAr}`
+                ? `بوابة نيويورك 311 · ${metrics.totalRequests.toLocaleString()} سجل موثق · الدور النشط: ${activeRoleMeta.labelAr}`
                 : `NYC 311 Urban Intelligence · ${metrics.totalRequests.toLocaleString()} Verified Records · Active Role: ${activeRoleMeta.label}`}
             </span>
             {metrics.newlySubmittedCount > 0 && (
-              <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono-tabular font-semibold text-emerald-700 dark:text-[#10B981]">
+              <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono-tabular font-semibold text-emerald-700 dark:text-[#10B981] shrink-0">
                 +{metrics.newlySubmittedCount}{' '}
                 {theme.language === 'ar' ? 'حي' : 'live'}
               </span>
@@ -728,7 +761,9 @@ export const TopNav: React.FC<TopNavProps> = ({
                   setNotifMenuOpen(false);
                 }}
                 aria-expanded={langMenuOpen}
-                aria-label="Select NYC community language"
+                aria-label={
+                  isAr ? 'اختر لغة الواجهة' : 'Select NYC community language'
+                }
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Languages className="w-3.5 h-3.5 text-[#38BDF8]" />
@@ -738,18 +773,20 @@ export const TopNav: React.FC<TopNavProps> = ({
 
               {langMenuOpen && (
                 <div
-                  className={`absolute top-full mt-2 w-60 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-xl z-50 overflow-hidden ${
+                  className={`absolute top-full mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-xl z-50 overflow-hidden ${
                     theme.language === 'ar' ? 'left-0' : 'right-0'
                   }`}
                 >
                   <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      NYC Top 10 Languages
+                      {isAr ? 'لغات نيويورك العشر' : 'NYC Top 10 Languages'}
                     </span>
                     <button
                       type="button"
                       onClick={() => setLangMenuOpen(false)}
-                      aria-label="Close language menu"
+                      aria-label={
+                        isAr ? 'إغلاق قائمة اللغات' : 'Close language menu'
+                      }
                       className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -809,7 +846,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 
             {!isCitizen && customizerOpen && (
               <div
-                className={`absolute top-full mt-2 w-80 p-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-lg z-50 ${
+                className={`absolute top-full mt-2 w-80 max-w-[calc(100vw-2rem)] p-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-lg z-50 ${
                   theme.language === 'ar' ? 'left-0' : 'right-0'
                 }`}
               >
@@ -821,7 +858,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                     type="button"
                     onClick={() => setCustomizerOpen(false)}
                     className="p-1 rounded text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
-                    aria-label="Close customizer"
+                    aria-label={isAr ? 'إغلاق تخصيص المظهر' : 'Close customizer'}
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -849,7 +886,9 @@ export const TopNav: React.FC<TopNavProps> = ({
                               className="w-3 h-3 rounded-sm shrink-0"
                               style={{ backgroundColor: opt.swatch }}
                             />
-                            <span className="truncate">{opt.label}</span>
+                            <span className="truncate">
+                              {isAr ? opt.labelAr : opt.label}
+                            </span>
                           </span>
                           {theme.accent === opt.id && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </button>
@@ -873,9 +912,11 @@ export const TopNav: React.FC<TopNavProps> = ({
                               : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                           }`}
                         >
-                          <div className="text-xs font-semibold">{fp.label}</div>
+                          <div className="text-xs font-semibold">
+                            {isAr ? fp.labelAr : fp.label}
+                          </div>
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {fp.detail}
+                            {isAr ? fp.detailAr : fp.detail}
                           </div>
                         </button>
                       ))}

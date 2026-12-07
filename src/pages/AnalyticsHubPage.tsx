@@ -22,7 +22,7 @@ import {
   DEFAULT_CITY_PULSE_POWERBI_URL,
   LivePowerBiEmbed,
 } from '../components/LivePowerBiEmbed';
-import { TRANSLATIONS } from '../i18n';
+import { TRANSLATIONS, localizeTimeframe } from '../i18n';
 
 interface AnalyticsHubPageProps {
   language: Language;
@@ -96,13 +96,13 @@ const STAKEHOLDER_TABS: Array<{
     label: 'Executive Overview',
     labelAr: 'الملخص التنفيذي',
     subtitle: 'Official Page 1 · Citywide 311 volume (928,384), 96.2% resolution & 54.8% SLA',
-    subtitleAr: 'الصفحة التنفيذية 1 · إجمالي البلاغات (928,384)، معدل الحل 96.2% والالتزام بالـ SLA',
+    subtitleAr: 'الصفحة التنفيذية 1 · إجمالي البلاغات (928,384)، معدل الحل 96.2% والالتزام بمستوى الخدمة SLA',
     tier: 'official',
   },
   {
     id: 'dispatch',
     label: 'Agency & SLA Performance',
-    labelAr: 'أداء الجهات والـ SLA',
+    labelAr: 'أداء الجهات ومستوى الخدمة SLA',
     subtitle: 'Official Page 2 · Agency leaderboard, 85% SLA target vs. 54.8% actual, and overdue queue',
     subtitleAr: 'الصفحة التنفيذية 2 · مقارنة أداء الجهات، هدف 85% SLA، والبلاغات المتأخرة',
     tier: 'official',
@@ -201,14 +201,18 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
     const trimmed = powerBiInput.trim();
     if (!trimmed) {
       setUrlError(
-        'Paste a valid https://app.powerbi.com/view?r=... Publish-to-Web URL.'
+        isAr
+          ? 'يرجى لصق رابط نشر Power BI صالح يبدأ بـ https://app.powerbi.com/...'
+          : 'Paste a valid https://app.powerbi.com/view?r=... Publish-to-Web URL.'
       );
       return;
     }
     try {
       const parsed = new URL(trimmed);
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-        setUrlError('URL must start with https://');
+        setUrlError(
+          isAr ? 'يجب أن يبدأ الرابط بـ https://' : 'URL must start with https://'
+        );
         return;
       }
       if (parsed.hostname.includes('powerbi.com')) {
@@ -231,7 +235,9 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
       }
     } catch {
       setUrlError(
-        'Invalid URL format. Please enter a full https:// Power BI Publish link.'
+        isAr
+          ? 'صيغة الرابط غير صحيحة. يرجى إدخال رابط Power BI كامل يبدأ بـ https://'
+          : 'Invalid URL format. Please enter a full https:// Power BI Publish link.'
       );
     }
   };
@@ -335,6 +341,19 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                 : 'Executive Power BI Analytics Hub'
               : t.analyticsTitle}
           </h1>
+          <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
+            {isCitizen
+              ? isAr
+                ? 'استعرض تقارير Power BI العامة المتزامنة مع 928,384 سجل موثق أو انتقل إلى الملخص المدمج للأحياء.'
+                : 'Explore public Power BI dashboards synced to 928,384 verified NYC 311 records, or switch to the built-in neighborhood summary.'
+              : isOfficial
+              ? isAr
+                ? 'وصول كامل لجميع لوحات Power BI التنفيذية والعامة لمراقبة أداء الجهات ومستوى الخدمة SLA والاتجاهات الزمنية.'
+                : 'Full access to all 4 Power BI dashboards tracking agency SLA compliance, resolution trends, and live citizen intake.'
+              : isAr
+              ? 'استكشف مؤشرات البيانات المفتوحة وتوزيع البلاغات والاتجاهات الزمنية عبر أحياء نيويورك الخمسة.'
+              : 'Review open-data analytics, resolution benchmarks, and temporal trends across all five NYC boroughs.'}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -346,7 +365,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
           >
             <Layers className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>
-              {isAr ? 'ملاحظة معمارية (إثبات المفهوم PoC)' : 'PoC Architecture Note'}
+              {isAr ? 'ملاحظة معمارية (إثبات المفهوم)' : 'PoC Architecture Note'}
             </span>
             {pocExpanded ? (
               <ChevronUp className="w-3.5 h-3.5 shrink-0" />
@@ -358,7 +377,9 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
           {isOfficial && !loadedEmbedUrl && (
             <div className="flex flex-wrap items-center gap-3">
               <select
-                aria-label="Filter analytics by borough"
+                aria-label={
+                  isAr ? 'تصفية التحليلات حسب الحي' : 'Filter analytics by borough'
+                }
                 value={boroughFilter}
                 onChange={(e) => setBoroughFilter(e.target.value as BoroughId | 'all')}
                 className="px-3 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0F1624] text-[#0F172A] dark:text-white"
@@ -438,7 +459,9 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               <button
                 type="button"
                 onClick={() => setPocExpanded(false)}
-                aria-label="Collapse PoC Architecture Note"
+                aria-label={
+                  isAr ? 'إغلاق الملاحظة المعمارية' : 'Collapse PoC Architecture Note'
+                }
                 className="p-1.5 rounded-md text-slate-500 hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -589,6 +612,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
           language={language}
           isCitizenMode={isCitizen}
           onActiveUrlChange={setActiveReportUrl}
+          onSwitchToBuiltIn={handleResetReport}
           headerActions={
             <>
               <a
@@ -693,14 +717,22 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <MetricTile
-              label={isAr ? 'السجلات الموثقة في النطاق' : 'Verified Records in Scope'}
+              label={isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
               value={scopedRecords.toLocaleString()}
-              note={isAr ? 'متزامن مع قاعدة بيانات Power BI' : 'Synced with Power BI dataset'}
+              note={
+                isAr
+                  ? 'إجمالي بلاغات 311 المسجّلة في النطاق المحدد'
+                  : 'Total logged 311 service tickets in scope'
+              }
             />
             <MetricTile
-              label={isAr ? 'معدل الإغلاق والحل' : 'Neighborhood Resolution Rate'}
+              label={isAr ? 'معدل الإغلاق والحل (%)' : 'Resolution Rate %'}
               value={`${scopedResolutionRate}%`}
-              note={isAr ? '94.69% مغلق بالكامل · 3.8% قيد المتابعة' : '94.69% Closed · 3.8% Open Backlog'}
+              note={
+                isAr
+                  ? 'نسبة البلاغات المغلقة من إجمالي بلاغات 311'
+                  : 'Share of closed tickets out of total 311 tickets'
+              }
             />
             <MetricTile
               label={isAr ? 'متوسط مؤشر العدالة الجغرافية' : 'Neighborhood Equity Index'}
@@ -779,30 +811,30 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               {activeTab === 'executive' && (
                 <>
                   <MetricTile
-                    label={isAr ? 'إجمالي بلاغات 311 الموثقة' : 'Total Neighborhood Reports'}
+                    label={isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
                     value={scopedRecords.toLocaleString()}
                     note={
                       isAr
-                        ? `متطابق مع Power BI (+${liveMetrics.newlySubmittedCount} بلاغ حي)`
-                        : `Power BI Verified (+${liveMetrics.newlySubmittedCount} live)`
+                        ? 'إجمالي بلاغات 311 المسجّلة في النطاق المحدد'
+                        : 'Total logged 311 service tickets in scope'
                     }
                   />
                   <MetricTile
-                    label={isAr ? 'معدل الحل والإغلاق' : 'Resolution Rate %'}
+                    label={isAr ? 'معدل الإغلاق والحل (%)' : 'Resolution Rate %'}
                     value={`${scopedResolutionRate}%`}
                     note={
                       isAr
-                        ? '94.69% مغلق · 3.8% قيد المتابعة (Open)'
-                        : '94.69% Closed · 3.8% Open Backlog'
+                        ? 'نسبة البلاغات المغلقة من إجمالي بلاغات 311'
+                        : 'Share of closed tickets out of total 311 tickets'
                     }
                   />
                   <MetricTile
-                    label={isAr ? 'الوسيط الزمني للحل (Median)' : 'Median Resolution Time'}
-                    value={`${scopedMedianHrs} hrs`}
+                    label={isAr ? 'متوسط زمن الإغلاق (ساعات)' : 'Avg. Resolution Time (Hrs)'}
+                    value={`${scopedMedianHrs} ${isAr ? 'ساعة' : 'hrs'}`}
                     note={
                       isAr
-                        ? 'متوسط الانتظار العام: 178.75 ساعة'
-                        : 'Overall Mean Wait: 178.75 hrs'
+                        ? 'متوسط الوقت من فتح البلاغ حتى إغلاقه (بالساعات)'
+                        : 'Average time from creation to closure (hrs)'
                     }
                   />
                   <MetricTile
@@ -810,7 +842,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     value="147K"
                     note={
                       isAr
-                        ? 'التدفئة والمياه الساخنة (Heat/Hot Water)'
+                        ? 'التدفئة والمياه الساخنة (يليها الوقوف المخالف 137K)'
                         : 'Heat/Hot Water (2nd: Illegal Parking 137K)'
                     }
                   />
@@ -820,7 +852,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               {activeTab === 'dispatch' && (
                 <>
                   <MetricTile
-                    label={isAr ? 'نسبة الالتزام بالـ SLA' : 'SLA Compliance %'}
+                    label={isAr ? 'نسبة الالتزام بمستوى الخدمة SLA' : 'SLA Compliance %'}
                     value={`${scopedSlaPct}%`}
                     note={
                       isAr
@@ -833,22 +865,26 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     value="3.8%"
                     note={
                       isAr
-                        ? '1.51% قيد التنفيذ (In Progress)'
+                        ? '1.51% قيد التنفيذ · 94.69% مغلق'
                         : '1.51% In Progress · 94.69% Closed'
                     }
                   />
                   <MetricTile
                     label={isAr ? 'أكثر الجهات استقبالاً للبلاغات' : 'Top Agency Volume'}
                     value="0.35M"
-                    note="NYPD (2nd: HPD 0.28M · DSNY 0.11M)"
-                  />
-                  <MetricTile
-                    label={isAr ? 'الوسيط الزمني لاستجابة الجهات' : 'Median Agency SLA'}
-                    value="14.70 hrs"
                     note={
                       isAr
-                        ? 'توفير 88.4% عبر الدمج ضمن 200م'
-                        : '88.4% duplicate reduction (200m)'
+                        ? 'NYPD (يليها HPD بـ 0.28M · DSNY بـ 0.11M)'
+                        : 'NYPD (2nd: HPD 0.28M · DSNY 0.11M)'
+                    }
+                  />
+                  <MetricTile
+                    label={isAr ? 'متوسط زمن الإغلاق (ساعات)' : 'Avg. Resolution Time (Hrs)'}
+                    value={isAr ? '14.70 ساعة' : '14.70 hrs'}
+                    note={
+                      isAr
+                        ? 'متوسط الوقت من فتح البلاغ حتى إغلاقه (بالساعات)'
+                        : 'Average time from creation to closure (hrs)'
                     }
                   />
                 </>
@@ -877,9 +913,13 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     note={isAr ? 'العربية، الإسبانية، الصينية' : 'Arabic, Spanish, Mandarin'}
                   />
                   <MetricTile
-                    label={isAr ? 'إجمالي السجلات المدققة' : 'Verified Records'}
+                    label={isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
                     value="928,384"
-                    note={isAr ? 'قاعدة بيانات NYC 311 الموثقة' : 'Verified NYC 311 dataset'}
+                    note={
+                      isAr
+                        ? 'إجمالي بلاغات 311 المسجّلة في النطاق المحدد'
+                        : 'Total logged 311 service tickets in scope'
+                    }
                   />
                 </>
               )}
@@ -921,7 +961,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                         : 'Public Neighborhood Equity Index by Borough'
                       : activeTab === 'dispatch'
                       ? isAr
-                        ? 'نسبة الالتزام بالـ SLA والوسيط الزمني حسب الحي'
+                        ? 'نسبة الالتزام بمستوى الخدمة SLA والوسيط الزمني حسب الحي'
                         : 'SLA Compliance % & Median Hours by Borough'
                       : activeTab === 'forecast'
                       ? isAr
@@ -932,7 +972,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                       : 'Requests by Borough & Resolution % (Power BI Verified)'}
                   </h3>
                   <span className="text-[11px] font-mono-tabular text-slate-500">
-                    {timeframe.toUpperCase()}
+                    {localizeTimeframe(timeframe, language)}
                   </span>
                 </div>
 
@@ -954,9 +994,13 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
 
                     const rightLabel =
                       activeTab === 'equity'
-                        ? `${b.equityIndex} EQ · ${b.vulnerableCorridors} ${isAr ? 'نطاق' : 'zones'}`
+                        ? isAr
+                          ? `${b.equityIndex} مؤشر عدالة · ${b.vulnerableCorridors} نطاق`
+                          : `${b.equityIndex} EQ · ${b.vulnerableCorridors} zones`
                         : activeTab === 'dispatch'
-                        ? `${pbi?.slaPct ?? 54.8}% SLA · ${pbi?.medianHrs ?? 14.7}h median`
+                        ? isAr
+                          ? `${pbi?.slaPct ?? 54.8}% SLA · ${pbi?.medianHrs ?? 14.7} ساعة وسيط`
+                          : `${pbi?.slaPct ?? 54.8}% SLA · ${pbi?.medianHrs ?? 14.7}h median`
                         : activeTab === 'forecast'
                         ? `${scaledCount.toLocaleString()} (${pbi?.sharePct ?? ''})`
                         : `${scaledCount.toLocaleString()} (${pbi?.sharePct ?? ''}) · ${pbi?.resolutionPct ?? 96.2}%`;
@@ -1008,15 +1052,40 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                     {[
-                      { agency: 'NYPD (Police Dept.)', vol: '0.35M', merge: '89%' },
-                      { agency: 'HPD (Housing Pres.)', vol: '0.28M', merge: '91%' },
-                      { agency: 'DSNY (Sanitation)', vol: '0.11M', merge: '87%' },
-                      { agency: 'DOT (Transportation)', vol: '0.06M', merge: '84%' },
-                      { agency: 'DEP (Environmental)', vol: '0.05M', merge: '86%' },
+                      {
+                        agency: 'NYPD (Police Dept.)',
+                        agencyAr: 'NYPD — شرطة نيويورك',
+                        vol: '0.35M',
+                        merge: '89%',
+                      },
+                      {
+                        agency: 'HPD (Housing Pres.)',
+                        agencyAr: 'HPD — الإسكان والتطوير',
+                        vol: '0.28M',
+                        merge: '91%',
+                      },
+                      {
+                        agency: 'DSNY (Sanitation)',
+                        agencyAr: 'DSNY — النظافة العامة',
+                        vol: '0.11M',
+                        merge: '87%',
+                      },
+                      {
+                        agency: 'DOT (Transportation)',
+                        agencyAr: 'DOT — النقل والطرق',
+                        vol: '0.06M',
+                        merge: '84%',
+                      },
+                      {
+                        agency: 'DEP (Environmental)',
+                        agencyAr: 'DEP — حماية البيئة والمياه',
+                        vol: '0.05M',
+                        merge: '86%',
+                      },
                     ].map((row) => (
                       <tr key={row.agency}>
                         <td className="py-2.5 font-medium text-[#0F172A] dark:text-white">
-                          {row.agency}
+                          {isAr ? row.agencyAr : row.agency}
                         </td>
                         <td className="py-2.5 text-end font-mono-tabular text-slate-600 dark:text-slate-300">
                           {row.vol}
@@ -1097,7 +1166,7 @@ const MetricTile: React.FC<{ label: string; value: string; note: string }> = ({
   <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#090D16]/70">
     <div className="text-xs text-slate-500 dark:text-slate-400">{label}</div>
     <div
-      dir="ltr"
+      dir="auto"
       className="mt-1.5 text-2xl font-bold text-[#0F172A] dark:text-white tabular-nums text-start"
     >
       {value}

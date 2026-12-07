@@ -28,6 +28,7 @@ import {
 import { BoroughId, CivicTicket, Language, PageId } from '../types';
 import { BOROUGH_DATA, CATEGORY_META, haversineMeters } from '../data/nycData';
 import { useCityData } from '../context/CityDataContext';
+import { localizeSeverity, localizeStatus } from '../i18n';
 import { computeTicketSla, SlaHealthStatus } from '../utils/slaUtils';
 import {
   downloadDispatchSummaryPdf,
@@ -215,7 +216,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
     updateTicketStatus(ticket.id, nextStatus);
     triggerToast(
       isAr
-        ? `تم تحديث حالة البلاغ ${ticket.id} إلى "${nextStatus}"`
+        ? `تم تحديث حالة البلاغ ${ticket.id} إلى "${localizeStatus(nextStatus, language)}"`
         : `Updated ${ticket.id} status to ${nextStatus}`
     );
   };
@@ -253,7 +254,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
     });
     triggerToast(
       isAr
-        ? `تم تصدير ملخص العمليات والـ SLA بصيغة PDF (${fileName})`
+        ? `تم تصدير ملخص العمليات ومستوى الخدمة SLA بصيغة PDF (${fileName})`
         : `Exported Official Dispatch & SLA Summary PDF (${fileName})`
     );
   };
@@ -371,7 +372,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
           <button
             type="button"
             onClick={() => setActionToast(null)}
-            aria-label="Dismiss notification"
+            aria-label={isAr ? 'إغلاق الإشعار' : 'Dismiss notification'}
             className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -493,13 +494,18 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
 
         <div className="col-span-2 lg:col-span-1 p-4 rounded-xl border border-emerald-500/25 dark:border-emerald-500/30 bg-white dark:bg-[#0F1624]">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>{isAr ? 'المواطنون النشطون الموثّقون' : 'Verified Active Citizens'}</span>
+            <span>{isAr ? 'المبلّغون الفريدون' : 'Unique Reporters'}</span>
             <Users className="w-4 h-4 text-[#10B981]" />
           </div>
           <div className="mt-2 text-2xl font-bold font-mono-tabular text-[#0F172A] dark:text-white">
             {verifiedActiveCitizensCount.toLocaleString()}
           </div>
-          <div className="mt-0.5 text-[11px] text-emerald-700 dark:text-[#10B981] flex items-center gap-1">
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+            {isAr
+              ? 'عدد المُبلّغين المختلفين (وليس عدد البلاغات)'
+              : 'Distinct reporters (not total ticket count)'}
+          </p>
+          <div className="mt-1 text-[11px] text-emerald-700 dark:text-[#10B981] flex items-center gap-1">
             <Lock className="w-3 h-3 shrink-0" />
             <span className="truncate">
               {isAr ? 'إحصائية مجمّعة · الهوية مقنّعة' : 'Aggregated · PII masked'}
@@ -539,7 +545,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                     : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
                 }`}
               >
-                {r}m
+                {isAr ? `${r} م` : `${r}m`}
               </button>
             ))}
           </div>
@@ -586,7 +592,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                     <div className="space-y-1 min-w-0">
                       <div className="text-[11px] font-mono-tabular font-semibold text-amber-700 dark:text-amber-300">
                         {isAr ? 'بلاغ مكرر' : 'Duplicate Candidate'} · {pair.duplicate.id} ·{' '}
-                        {pair.distanceM}m {isAr ? 'المسافة' : 'away'}
+                        {isAr ? `على بُعد ${pair.distanceM} م` : `${pair.distanceM}m away`}
                       </div>
                       <div className="text-xs font-semibold text-[#0F172A] dark:text-slate-200 truncate">
                         {pair.duplicate.title}
@@ -651,7 +657,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
             </div>
 
             <select
-              aria-label="Filter by borough"
+              aria-label={isAr ? 'تصفية حسب الحي' : 'Filter by borough'}
               value={boroughFilter}
               onChange={(e) => setBoroughFilter(e.target.value as BoroughId | 'all')}
               className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
@@ -665,32 +671,32 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
             </select>
 
             <select
-              aria-label="Filter by status"
+              aria-label={isAr ? 'تصفية حسب الحالة' : 'Filter by status'}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
             >
               <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
-              <option value="Open">{isAr ? 'مفتوح (Open)' : 'Open'}</option>
-              <option value="Dispatched">{isAr ? 'تم الإرسال (Dispatched)' : 'Dispatched'}</option>
-              <option value="In Progress">{isAr ? 'قيد المعالجة (In Progress)' : 'In Progress'}</option>
-              <option value="Resolved">{isAr ? 'تم الحل (Resolved)' : 'Resolved'}</option>
+              <option value="Open">{localizeStatus('Open', language)}</option>
+              <option value="Dispatched">{localizeStatus('Dispatched', language)}</option>
+              <option value="In Progress">{localizeStatus('In Progress', language)}</option>
+              <option value="Resolved">{localizeStatus('Resolved', language)}</option>
             </select>
 
             <select
-              aria-label="Filter by severity"
+              aria-label={isAr ? 'تصفية حسب درجة الخطورة' : 'Filter by severity'}
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
               className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
             >
               <option value="all">{isAr ? 'كل درجات الخطورة' : 'All Severities'}</option>
-              <option value="Critical">Critical</option>
-              <option value="High">High</option>
-              <option value="Moderate">Moderate</option>
+              <option value="Critical">{localizeSeverity('Critical', language)}</option>
+              <option value="High">{localizeSeverity('High', language)}</option>
+              <option value="Moderate">{localizeSeverity('Moderate', language)}</option>
             </select>
 
             <select
-              aria-label="Filter by SLA status"
+              aria-label={isAr ? 'تصفية حسب حالة SLA' : 'Filter by SLA status'}
               value={slaFilter}
               onChange={(e) => setSlaFilter(e.target.value as SlaHealthStatus | 'all')}
               className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
@@ -785,7 +791,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                                 })
                               }
                               className="relative w-11 h-11 rounded-md overflow-hidden border border-slate-300 dark:border-slate-700 shrink-0 cursor-pointer"
-                              title="Inspect attached photo"
+                              title={isAr ? 'معاينة الصورة المرفقة' : 'Inspect attached photo'}
                             >
                               <img
                                 src={ticket.evidencePreviewUrl}
@@ -803,7 +809,9 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                                 {ticket.id}
                               </span>
                               <span>·</span>
-                              <span className={severityTextClass}>{ticket.severity}</span>
+                              <span className={severityTextClass}>
+                                {localizeSeverity(ticket.severity, language)}
+                              </span>
                               <span>·</span>
                               <span className="font-mono-tabular">
                                 {ticket.confirmations}×
@@ -924,7 +932,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                                       type="button"
                                       onClick={() => handleReMaskTicket(ticket.id)}
                                       className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-500 hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-white cursor-pointer shrink-0"
-                                      title="Re-mask contact info"
+                                      title={isAr ? 'إعادة حجب بيانات التواصل' : 'Re-mask contact info'}
                                     >
                                       <EyeOff className="w-3 h-3" />
                                       <span>{isAr ? 'إخفاء' : 'Mask'}</span>
@@ -970,7 +978,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                         <div className="flex items-center gap-1.5">
                           <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <select
-                            aria-label={`Assign agency for ${ticket.id}`}
+                            aria-label={isAr ? `تعيين الجهة للبلاغ ${ticket.id}` : `Assign agency for ${ticket.id}`}
                             value={activeAgencyCode}
                             onChange={(e) => handleAssignAgency(ticket, e.target.value)}
                             className="px-2.5 py-1.5 text-xs font-semibold rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D16] text-[#0F172A] dark:text-white cursor-pointer"
@@ -989,11 +997,15 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
 
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className={`font-bold ${statusTextClass}`}>
-                          {ticket.status}
+                          {localizeStatus(ticket.status, language)}
                         </div>
                         <div
                           className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-semibold ${slaBadgeClass}`}
-                          title={`SLA Target: ${sla.targetHours}h (${sla.consumedPct}% elapsed)`}
+                          title={
+                            isAr
+                              ? `الهدف الزمني SLA: ${sla.targetHours} ساعة (انقضى ${sla.consumedPct}%)`
+                              : `SLA Target: ${sla.targetHours}h (${sla.consumedPct}% elapsed)`
+                          }
                         >
                           {sla.status === 'breached' ? (
                             <AlertTriangle className="w-3 h-3 shrink-0" />
@@ -1100,7 +1112,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
               <div className="text-xs font-bold text-[#0F172A] dark:text-white flex items-center gap-2">
                 <span>
                   {isAr
-                    ? 'سجل تدقيق الوصول لبيانات المواطنين (Privacy Audit Log)'
+                    ? 'سجل تدقيق الوصول لبيانات المواطنين'
                     : 'Privacy-by-Design Contact Access Audit Trail'}
                 </span>
                 <span className="px-2 py-0.5 rounded font-mono-tabular text-[10px] bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
@@ -1197,7 +1209,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
               <button
                 type="button"
                 onClick={() => setUnmaskModalTicket(null)}
-                aria-label="Close unmask dialog"
+                aria-label={isAr ? 'إغلاق نافذة كشف البيانات' : 'Close unmask dialog'}
                 className="p-1 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1320,7 +1332,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}
-                aria-label="Close photo preview"
+                aria-label={isAr ? 'إغلاق معاينة الصورة' : 'Close photo preview'}
                 className="p-1 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />

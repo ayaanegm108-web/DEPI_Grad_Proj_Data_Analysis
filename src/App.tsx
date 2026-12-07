@@ -241,32 +241,53 @@ function AppContent() {
   const hasMapsKey = Boolean(mapsApiKey);
 
   const appShell = (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090D16] dark:text-[#F1F5F9] transition-colors duration-150">
+    <div className="min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090D16] dark:text-[#F1F5F9] transition-colors duration-150">
       {quotaExceeded && (
         <div
           role="alert"
           className="sticky top-0 z-50 w-full bg-amber-50 dark:bg-amber-950 border-b border-amber-300 dark:border-amber-800 px-4 py-2.5 text-xs text-amber-950 dark:text-amber-100"
         >
           <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>
-                Google Maps daily quota reached on the demo key. Some map features may not load. To keep using Maps without limits, switch to your own Google Cloud project or see the{' '}
-                <a
-                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold underline hover:opacity-80"
-                >
-                  Quota Exceeded guide
-                </a>
-                .
+                {theme.language === 'ar' ? (
+                  <>
+                    تم الوصول إلى الحصة اليومية لمفتاح خرائط Google التجريبي، لذا قد لا تظهر بعض طبقات الخريطة مؤقتاً. لمواصلة الاستخدام دون قيود، راجع{' '}
+                    <a
+                      href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold underline hover:opacity-80"
+                    >
+                      دليل الحصة اليومية
+                    </a>
+                    .
+                  </>
+                ) : (
+                  <>
+                    Google Maps daily quota reached on the demo key. Some map features may not load. To keep using Maps without limits, switch to your own Google Cloud project or see the{' '}
+                    <a
+                      href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold underline hover:opacity-80"
+                    >
+                      Quota Exceeded guide
+                    </a>
+                    .
+                  </>
+                )}
               </span>
             </div>
             <button
               type="button"
               onClick={() => setQuotaExceeded(false)}
-              aria-label="Dismiss quota warning"
+              aria-label={
+                theme.language === 'ar'
+                  ? 'إغلاق تنبيه الحصة اليومية'
+                  : 'Dismiss quota warning'
+              }
               className="p-1 rounded hover:bg-amber-200/60 dark:hover:bg-amber-900 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />

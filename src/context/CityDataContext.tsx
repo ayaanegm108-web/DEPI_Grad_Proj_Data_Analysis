@@ -48,6 +48,7 @@ import {
   TOP_ISSUE_CATEGORIES,
   TopIssueCategoryStat,
 } from '../data/cityPulseData';
+import { normalizeReportTextToEnglish } from '../utils/normalizeReportText';
 
 const TICKETS_STORAGE_KEY = 'citypulse_tickets_v2';
 const DISPATCH_INBOX_STORAGE_KEY = 'citypulse_dispatch_inbox_v1';
@@ -300,7 +301,10 @@ interface CityDataContextValue {
     input: SubmitComplaintInput,
     options?: { skipWebhook?: boolean }
   ) => Promise<SubmitComplaintOutcome>;
-  mergeTicket: (ticketId: string) => DispatchInboxMessage | null;
+  mergeTicket: (
+    ticketId: string,
+    normalizedText?: { title?: string; description?: string }
+  ) => DispatchInboxMessage | null;
   updateTicketStatus: (ticketId: string, status: CivicTicket['status']) => void;
   assignTicketAgency: (ticketId: string, agency: string) => void;
   mergeDuplicateTickets: (primaryId: string, duplicateId: string) => boolean;
@@ -1427,15 +1431,21 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       }
 
+      // Ensure outgoing Google Sheets free-text fields are normalized to English even if called directly
+      const normalizedForSheet = await normalizeReportTextToEnglish(
+        newTicket.title,
+        newTicket.description
+      );
+
       // Asynchronous Google Sheets / Power BI Webhook Sync (exact 12 Google Sheet columns incl. PhotoBase64)
       const syncResult = await syncComplaintToGoogleSheet({
         'Unique Key': ticketId,
         'Created Date': createdDisplay,
         Borough: normalizeBoroughToEnglish(input.borough),
-        'Incident Title': newTicket.title,
+        'Incident Title': normalizedForSheet.title || newTicket.title,
         'Complaint Type': meta.label,
         Status: 'Open',
-        Descriptor: newTicket.description,
+        Descriptor: normalizedForSheet.description || newTicket.description,
         Severity: input.severity,
         'Street Address': newTicket.address,
         Latitude: input.lat,
@@ -1449,9 +1459,16 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const mergeTicket = useCallback(
-    (ticketId: string): DispatchInboxMessage | null => {
+    (
+      ticketId: string,
+      normalizedText?: { title?: string; description?: string }
+    ): DispatchInboxMessage | null => {
       const target = tickets.find((t) => t.id === ticketId);
       if (!target) return null;
+
+      const resolvedTitle = normalizedText?.title?.trim() || target.title;
+      const resolvedDescription =
+        normalizedText?.description?.trim() || target.description;
 
       const nextConfirmations = target.confirmations + 1;
       const nextSeverity: 'Critical' | 'High' | 'Moderate' =
@@ -1466,6 +1483,8 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
           t.id === ticketId
             ? {
                 ...t,
+                title: resolvedTitle,
+                description: resolvedDescription,
                 confirmations: nextConfirmations,
                 severity: nextSeverity,
               }
@@ -1487,6 +1506,7 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
       const dispatchMessage: DispatchInboxMessage = existingForTicket
         ? {
             ...existingForTicket,
+            title: resolvedTitle,
             severity: nextSeverity,
             actionType: 'community_escalation',
             confirmations: nextConfirmations,
@@ -1497,7 +1517,7 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
             id: `disp-esc-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
             dispatchCode: generateDispatchCode(existingDispatchCodes),
             ticketId: target.id,
-            title: target.title,
+            title: resolvedTitle,
             category: target.category,
             borough: target.borough,
             address: target.address,

@@ -4,7 +4,6 @@ import {
   Square,
   Loader2,
   AlertCircle,
-  Globe,
   RotateCcw,
 } from 'lucide-react';
 import { IncidentCategory, Language } from '../types';
@@ -67,7 +66,6 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
   language,
   onTranscribed,
 }) => {
-  const [voiceLang, setVoiceLang] = useState<VoiceLanguageMode>('auto');
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -83,11 +81,6 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const isMountedRef = useRef<boolean>(true);
-  const voiceLangRef = useRef<VoiceLanguageMode>(voiceLang);
-
-  useEffect(() => {
-    voiceLangRef.current = voiceLang;
-  }, [voiceLang]);
 
   const stopHardwareResources = () => {
     if (rafRef.current !== null) {
@@ -217,7 +210,7 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
           body: JSON.stringify({
             audioBase64,
             mimeType,
-            languageHint: voiceLangRef.current,
+            languageHint: 'auto',
             uiLanguage: language,
           }),
         });
@@ -346,8 +339,62 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
       return;
     }
 
+    const acquireMicrophoneStream = async (): Promise<MediaStream> => {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (primaryErr: unknown) {
+        const primaryName = primaryErr instanceof Error ? primaryErr.name : '';
+        const primaryMsg = (
+          primaryErr instanceof Error
+            ? primaryErr.message
+            : String(primaryErr ?? '')
+        ).toLowerCase();
+
+        const isPermissionErr =
+          primaryName === 'NotAllowedError' ||
+          primaryName === 'PermissionDeniedError' ||
+          primaryName === 'SecurityError';
+
+        const shouldTryFallbackDevice =
+          !isPermissionErr &&
+          typeof navigator.mediaDevices.enumerateDevices === 'function' &&
+          (primaryName === 'NotFoundError' ||
+            primaryName === 'DevicesNotFoundError' ||
+            primaryName === 'AbortError' ||
+            primaryName === 'NotReadableError' ||
+            primaryName === 'TrackStartError' ||
+            primaryMsg.includes('removed') ||
+            primaryMsg.includes('not found'));
+
+        if (shouldTryFallbackDevice) {
+          try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const fallbackInputs = devices.filter(
+              (d) =>
+                d.kind === 'audioinput' &&
+                d.deviceId &&
+                d.deviceId !== 'default' &&
+                d.deviceId !== 'communications'
+            );
+            for (const input of fallbackInputs) {
+              try {
+                return await navigator.mediaDevices.getUserMedia({
+                  audio: { deviceId: { exact: input.deviceId } },
+                });
+              } catch {
+                // Try the next available microphone input
+              }
+            }
+          } catch {
+            // Fall through and throw the original error
+          }
+        }
+        throw primaryErr;
+      }
+    };
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await acquireMicrophoneStream();
       mediaStreamRef.current = stream;
 
       const mimeType = pickSupportedAudioMimeType();
@@ -357,6 +404,23 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
 
       mediaRecorderRef.current = recorder;
 
+      let disconnectedMidRecording = false;
+      stream.getAudioTracks().forEach((track) => {
+        track.onended = () => {
+          if (recorder.state !== 'inactive') {
+            disconnectedMidRecording = true;
+            try {
+              recorder.stop();
+            } catch {
+              stopHardwareResources();
+              if (isMountedRef.current) {
+                setIsRecording(false);
+              }
+            }
+          }
+        };
+      });
+
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) {
           audioChunksRef.current.push(ev.data);
@@ -364,7 +428,7 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
       };
 
       recorder.onerror = (ev) => {
-        console.error('[VoiceComplaintRecorder] MediaRecorder error:', ev);
+        console.warn('[VoiceComplaintRecorder] MediaRecorder error:', ev);
         stopHardwareResources();
         if (isMountedRef.current) {
           setIsRecording(false);
@@ -385,6 +449,14 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
         stopHardwareResources();
         if (isMountedRef.current) {
           setIsRecording(false);
+          if (disconnectedMidRecording && (!blob || blob.size < 128)) {
+            setErrorMsg(
+              language === 'ar'
+                ? 'تم فصل الميكروفون أثناء التسجيل. أعد توصيله وحاول مرة أخرى، أو اكتب الشكوى يدوياً.'
+                : 'Your microphone was disconnected during recording. Reconnect it and try again, or type your complaint manually.'
+            );
+            return;
+          }
           void sendToGemini(blob);
         }
       };
@@ -403,9 +475,16 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
         });
       }, 1000);
     } catch (err: unknown) {
-      console.error('[VoiceComplaintRecorder] getUserMedia failed:', err);
-      stopHardwareResources();
       const name = err instanceof Error ? err.name : '';
+      const rawMessage =
+        err instanceof Error ? err.message : String(err ?? '');
+      const lowerMessage = rawMessage.toLowerCase();
+      console.warn(
+        '[VoiceComplaintRecorder] Microphone unavailable:',
+        name || 'Error',
+        rawMessage
+      );
+      stopHardwareResources();
       if (
         name === 'NotAllowedError' ||
         name === 'PermissionDeniedError' ||
@@ -415,6 +494,16 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
           language === 'ar'
             ? 'تم حظر إذن الميكروفون. يرجى قبول نافذة طلب الوصول أو السماح بالميكروفون من إعدادات المتصفح.'
             : 'Microphone access was blocked. Please accept the Access Request prompt or allow microphone permission in your browser settings.'
+        );
+      } else if (
+        lowerMessage.includes('removed') ||
+        lowerMessage.includes('disconnected') ||
+        name === 'AbortError'
+      ) {
+        setErrorMsg(
+          language === 'ar'
+            ? 'تم فصل الميكروفون أو إزالته. أعد توصيل الميكروفون (أو اختر جهاز إدخال آخر من إعدادات المتصفح) وحاول مرة أخرى، أو اكتب الشكوى يدوياً.'
+            : 'Your microphone was disconnected or removed. Reconnect a microphone (or choose another input device in your browser settings) and try again, or type your complaint manually.'
         );
       } else if (
         name === 'NotFoundError' ||
@@ -483,8 +572,8 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
                     ? 'جارٍ التفريغ والتصنيف...'
                     : 'Transcribing with Gemini...'
                   : language === 'ar'
-                  ? 'تسجيل صوتي للشكوى (Voice Complaint)'
-                  : 'Voice Complaint (تسجيل صوتي للشكوى)'}
+                  ? 'تسجيل صوتي للشكوى'
+                  : 'Voice Complaint'}
               </span>
             </button>
           ) : (
@@ -501,38 +590,6 @@ export const VoiceComplaintRecorder: React.FC<VoiceComplaintRecorderProps> = ({
               </span>
             </button>
           )}
-        </div>
-
-        {/* Language Selector: Auto / العربية / English */}
-        <div className="inline-flex items-center gap-1.5">
-          <Globe className="w-3.5 h-3.5 text-slate-400 hidden sm:inline shrink-0" />
-          <div
-            role="group"
-            aria-label="Voice transcription language"
-            className="inline-flex items-center p-0.5 rounded-md bg-slate-200/80 dark:bg-slate-800 border border-slate-300/70 dark:border-slate-700"
-          >
-            {(
-              [
-                { id: 'auto', label: 'Auto' },
-                { id: 'ar', label: 'العربية' },
-                { id: 'en', label: 'English' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={isRecording || isProcessing}
-                onClick={() => setVoiceLang(opt.id)}
-                className={`px-2 py-1 text-[11px] font-semibold rounded transition-colors cursor-pointer disabled:opacity-60 ${
-                  voiceLang === opt.id
-                    ? 'bg-white dark:bg-[#0F1624] text-[#0F172A] dark:text-[#38BDF8] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 

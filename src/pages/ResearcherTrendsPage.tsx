@@ -100,18 +100,18 @@ const MULTI_YEAR_SERIES: YearlyTrendPoint[] = [
 ];
 
 const SEASONAL_MONTHS = [
-  { month: 'Jan', monthAr: 'يناير', index: 118, driver: 'Heat/Hot Water' },
-  { month: 'Feb', monthAr: 'فبراير', index: 112, driver: 'Snow & Heating' },
-  { month: 'Mar', monthAr: 'مارس', index: 96, driver: 'Potholes & DOT' },
-  { month: 'Apr', monthAr: 'أبريل', index: 91, driver: 'Street Repairs' },
-  { month: 'May', monthAr: 'مايو', index: 98, driver: 'Noise & Parks' },
-  { month: 'Jun', monthAr: 'يونيو', index: 109, driver: 'Noise & Parking' },
-  { month: 'Jul', monthAr: 'يوليو', index: 116, driver: 'Summer Noise Peak' },
-  { month: 'Aug', monthAr: 'أغسطس', index: 114, driver: 'Storm Floods & Noise' },
-  { month: 'Sep', monthAr: 'سبتمبر', index: 103, driver: 'School Parking' },
-  { month: 'Oct', monthAr: 'أكتوبر', index: 101, driver: 'Early Heat Season' },
-  { month: 'Nov', monthAr: 'نوفمبر', index: 108, driver: 'Heat/Hot Water' },
-  { month: 'Dec', monthAr: 'ديسمبر', index: 121, driver: 'Peak Heating Surge' },
+  { month: 'Jan', monthAr: 'يناير', index: 118, driver: 'Heat/Hot Water', driverAr: 'التدفئة' },
+  { month: 'Feb', monthAr: 'فبراير', index: 112, driver: 'Snow & Heating', driverAr: 'الثلوج' },
+  { month: 'Mar', monthAr: 'مارس', index: 96, driver: 'Potholes & DOT', driverAr: 'الحفر' },
+  { month: 'Apr', monthAr: 'أبريل', index: 91, driver: 'Street Repairs', driverAr: 'الطرق' },
+  { month: 'May', monthAr: 'مايو', index: 98, driver: 'Noise & Parks', driverAr: 'الضوضاء' },
+  { month: 'Jun', monthAr: 'يونيو', index: 109, driver: 'Noise & Parking', driverAr: 'الوقوف' },
+  { month: 'Jul', monthAr: 'يوليو', index: 116, driver: 'Summer Noise Peak', driverAr: 'ذروة الصيف' },
+  { month: 'Aug', monthAr: 'أغسطس', index: 114, driver: 'Storm Floods & Noise', driverAr: 'السيول' },
+  { month: 'Sep', monthAr: 'سبتمبر', index: 103, driver: 'School Parking', driverAr: 'المدارس' },
+  { month: 'Oct', monthAr: 'أكتوبر', index: 101, driver: 'Early Heat Season', driverAr: 'بداية التدفئة' },
+  { month: 'Nov', monthAr: 'نوفمبر', index: 108, driver: 'Heat/Hot Water', driverAr: 'التدفئة' },
+  { month: 'Dec', monthAr: 'ديسمبر', index: 121, driver: 'Peak Heating Surge', driverAr: 'ذروة الشتاء' },
 ];
 
 const WEEKDAYS = [
@@ -308,7 +308,8 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            Pearson r = <strong className="text-[#38BDF8]">-0.87</strong>
+            {isAr ? 'معامل بيرسون r =' : 'Pearson r ='}{' '}
+            <strong className="text-[#38BDF8]">-0.87</strong>
           </span>
         </div>
       </div>
@@ -491,7 +492,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                       />
                     </div>
                     <span className="col-span-4 text-end font-mono-tabular text-slate-500 dark:text-slate-400 truncate">
-                      {m.index} · {m.driver.split(' ')[0]}
+                      {m.index} · {isAr ? m.driverAr : m.driver.split(' ')[0]}
                     </span>
                   </div>
                 );
@@ -523,7 +524,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
             </div>
 
             <select
-              aria-label="Select borough for peak-hour heatmap"
+              aria-label={isAr ? 'اختر الحي لخريطة ذروة الساعات' : 'Select borough for peak-hour heatmap'}
               value={heatmapBorough}
               onChange={(e) => setHeatmapBorough(e.target.value as BoroughId | 'all')}
               className="px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
@@ -544,7 +545,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                   <div className="col-span-1" />
                   {HOUR_BLOCKS.map((hb) => (
                     <div key={hb.label} className="text-center">
-                      {hb.label.slice(0, 2)}h
+                      {isAr ? `${hb.label.slice(0, 2)}س` : `${hb.label.slice(0, 2)}h`}
                     </div>
                   ))}
                 </div>
@@ -730,20 +731,20 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                   {isAr ? selectedDistrict.labelAr : selectedDistrict.label}
                 </span>
                 <span className="text-[11px] font-mono-tabular text-[#10B981] font-semibold">
-                  EQ {selectedDistrict.equityIndex} / 100
+                  {isAr ? `عدالة ${selectedDistrict.equityIndex} / 100` : `EQ ${selectedDistrict.equityIndex} / 100`}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2 text-[11px] font-mono-tabular text-slate-600 dark:text-slate-300">
                 <div>
                   <div className="text-slate-400">{isAr ? 'الانتظار' : 'Avg Wait'}</div>
                   <div className="font-bold text-[#0F172A] dark:text-white">
-                    {selectedDistrict.avgWaitHrs}h
+                    {selectedDistrict.avgWaitHrs}{isAr ? ' ساعة' : 'h'}
                   </div>
                 </div>
                 <div>
                   <div className="text-slate-400">{isAr ? 'الحجم' : 'Volume'}</div>
                   <div className="font-bold text-[#0F172A] dark:text-white">
-                    {selectedDistrict.volumeK}K
+                    {isAr ? `${selectedDistrict.volumeK} ألف` : `${selectedDistrict.volumeK}K`}
                   </div>
                 </div>
                 <div>
@@ -784,7 +785,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                 <th className="py-3 px-4 text-start font-medium">{isAr ? 'الحي' : 'Borough'}</th>
                 <th className="py-3 px-4 text-end font-medium">{isAr ? 'إجمالي الطلبات' : 'Active FY Requests'}</th>
                 <th className="py-3 px-4 text-end font-medium">{isAr ? 'نسبة الحل' : 'Resolution %'}</th>
-                <th className="py-3 px-4 text-end font-medium">{isAr ? 'متوسط الانتظار' : 'Avg Wait (hrs)'}</th>
+                <th className="py-3 px-4 text-end font-medium">{isAr ? 'متوسط الانتظار (ساعة)' : 'Avg Wait (hrs)'}</th>
                 <th className="py-3 px-4 text-end font-medium">{isAr ? 'مؤشر العدالة' : 'Equity Index'}</th>
                 <th className="py-3 px-4 text-start font-medium">{isAr ? 'الشكوى المهيمنة' : 'Primary Driver'}</th>
               </tr>

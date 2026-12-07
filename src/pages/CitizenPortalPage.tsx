@@ -28,6 +28,7 @@ import {
   ImagePlus,
   ScanEye,
   Video,
+  Languages,
 } from 'lucide-react';
 import {
   AppRole,
@@ -60,7 +61,7 @@ import {
   isTicketWithinLast24Hours,
   predictHistoricalResolution,
 } from '../data/civicFeaturesData';
-import { TRANSLATIONS } from '../i18n';
+import { TRANSLATIONS, localizeSeverity, localizeStatus } from '../i18n';
 import { useCityData } from '../context/CityDataContext';
 import GameApp from '../game/GameApp';
 import { GpsLocationMode, IncidentPinMap } from '../components/IncidentPinMap';
@@ -75,6 +76,7 @@ import {
   IncidentPdfOptions,
 } from '../utils/generateIncidentPdf';
 import { compressImageToDataUrl } from '../utils/compressImage';
+import { normalizeReportTextToEnglish } from '../utils/normalizeReportText';
 
 interface CitizenPortalPageProps {
   language: Language;
@@ -218,6 +220,12 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
   } | null>(null);
   const [visionAnalyzing, setVisionAnalyzing] = useState<boolean>(false);
   const [visionError, setVisionError] = useState<string | null>(null);
+  const aiEnglishPairRef = useRef<{
+    rawTitle: string;
+    rawDescription: string;
+    enTitle: string;
+    enDescription: string;
+  } | null>(null);
   const [visionResult, setVisionResult] = useState<{
     complaintType: string;
     category: IncidentCategory;
@@ -752,6 +760,8 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
         isCivicHazard?: boolean;
         incidentTitle?: string;
         additionalDetails?: string;
+        incidentTitleEn?: string;
+        additionalDetailsEn?: string;
         confidenceNote?: string;
         model?: string;
         error?: string;
@@ -773,16 +783,34 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
       }
 
       if (!response.ok || !payload.category || !payload.complaintType) {
-        console.error('[AI Instant Photo Report] API returned error payload:', {
+        const isQuotaOrTransient = response.status === 429 || response.status === 503;
+        if (isQuotaOrTransient) {
+          console.warn('[AI Instant Photo Report] Quota or temporary high-demand response:', {
+            status: response.status,
+            error: payload.error,
+          });
+          setVisionError(
+            response.status === 429
+              ? language === 'ar'
+                ? 'تم بلوغ الحد اليومي المجاني لمفتاح Gemini API لتحليل الصور. يمكنك ترقية المفتاح في Settings > Secrets لزيادة الحصة، أو متابعة تعبئة تفاصيل البلاغ يدوياً أدناه.'
+                : 'The free-tier Gemini API daily quota has been reached for photo analysis. Select a billing-enabled API key in Settings > Secrets to increase quota, or complete the report fields manually below.'
+              : language === 'ar'
+              ? 'خدمة التحليل البصري تشهد ضغطاً مؤقتاً حالياً. حاول مرة أخرى بعد لحظات أو أكمل تفاصيل البلاغ يدوياً أدناه.'
+              : 'The AI photo analysis service is experiencing temporary high demand. Please retry shortly or complete the report fields manually below.'
+          );
+          return;
+        }
+        console.warn('[AI Instant Photo Report] API returned error payload:', {
           status: response.status,
           payload,
         });
-        throw new Error(
+        setVisionError(
           payload.error ||
             (language === 'ar'
               ? 'تعذر تحليل الصورة بالذكاء الاصطناعي. حاول مرة أخرى.'
               : 'Failed to classify photo with Gemini Vision. Please try again.')
         );
+        return;
       }
 
       const nextCategory = payload.category;
@@ -800,6 +828,18 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
       const nextDetails =
         payload.additionalDetails?.trim() ||
         'Civic hazard detected via AI photo inspection.';
+      const nextTitleEn = payload.incidentTitleEn?.trim() || '';
+      const nextDetailsEn = payload.additionalDetailsEn?.trim() || '';
+      if (nextTitleEn && nextDetailsEn) {
+        aiEnglishPairRef.current = {
+          rawTitle: nextTitle,
+          rawDescription: nextDetails,
+          enTitle: nextTitleEn,
+          enDescription: nextDetailsEn,
+        };
+      } else {
+        aiEnglishPairRef.current = null;
+      }
       const nextAgency =
         payload.responsibleAgency?.trim() || CATEGORY_META[nextCategory].agency;
       const confidenceScore =
@@ -1010,7 +1050,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
     }
   };
 
-  const executeUpvoteAndEscalate = (match: {
+  const executeUpvoteAndEscalate = async (match: {
     ticket: CivicTicket;
     distanceM: number;
   }) => {
@@ -1022,15 +1062,27 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
         ? 'High'
         : match.ticket.severity;
 
+    // Ensure merged/escalated ticket title & description are normalized to English if non-English text is present
+    const normalizedMerged = await normalizeReportTextToEnglish(
+      match.ticket.title,
+      match.ticket.description,
+      language
+    );
+
     const updatedMergedTicket: CivicTicket = {
       ...match.ticket,
+      title: normalizedMerged.title || match.ticket.title,
+      description: normalizedMerged.description || match.ticket.description,
       confirmations: nextConfirmations,
       severity: nextSeverity,
       evidencePreviewUrl: evidenceUrl ?? match.ticket.evidencePreviewUrl,
       evidenceFileName: evidenceFileName ?? match.ticket.evidenceFileName,
     };
 
-    const dispatchMsg = mergeTicket(match.ticket.id);
+    const dispatchMsg = mergeTicket(match.ticket.id, {
+      title: updatedMergedTicket.title,
+      description: updatedMergedTicket.description,
+    });
     if (!dispatchMsg) {
       onMergeTicket(match.ticket.id);
     } else {
@@ -1052,7 +1104,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
 
   const handleMergeDuplicate = () => {
     if (!nearbyDuplicate) return;
-    executeUpvoteAndEscalate(nearbyDuplicate);
+    void executeUpvoteAndEscalate(nearbyDuplicate);
   };
 
   const finalizeNewSubmission = async () => {
@@ -1076,6 +1128,48 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
       const trimmedDescription =
         description.trim() || 'Citizen street safety report.';
 
+      // Automatically standardize the FINAL free-text fields (title & description — including
+      // photo/voice auto-filled text) into formal English right before creating the ticket
+      // and Google Sheets payload, while keeping canonical enum & structured fields untouched.
+      // Safe fallback guarantees submission never blocks, with console.warn diagnostics on fallback.
+      const cachedPhotoPair = aiEnglishPairRef.current;
+      const matchesCachedPhotoTitle =
+        Boolean(cachedPhotoPair?.enTitle) &&
+        cachedPhotoPair?.rawTitle === trimmedTitle;
+      const matchesCachedPhotoDesc =
+        Boolean(cachedPhotoPair?.enDescription) &&
+        cachedPhotoPair?.rawDescription === trimmedDescription;
+
+      let officialTitle = trimmedTitle;
+      let officialDescription = trimmedDescription;
+      let wasTranslated = false;
+
+      if (matchesCachedPhotoTitle && matchesCachedPhotoDesc && cachedPhotoPair) {
+        officialTitle = cachedPhotoPair.enTitle;
+        officialDescription = cachedPhotoPair.enDescription;
+        wasTranslated =
+          officialTitle !== trimmedTitle ||
+          officialDescription !== trimmedDescription;
+      } else {
+        const normalizedText = await normalizeReportTextToEnglish(
+          trimmedTitle,
+          trimmedDescription,
+          language
+        );
+        officialTitle =
+          normalizedText.fellBack && matchesCachedPhotoTitle && cachedPhotoPair
+            ? cachedPhotoPair.enTitle
+            : normalizedText.title;
+        officialDescription =
+          normalizedText.fellBack && matchesCachedPhotoDesc && cachedPhotoPair
+            ? cachedPhotoPair.enDescription
+            : normalizedText.description;
+        wasTranslated =
+          normalizedText.wasTranslated ||
+          officialTitle !== trimmedTitle ||
+          officialDescription !== trimmedDescription;
+      }
+
       const locationVerificationSource:
         | 'live_gps'
         | 'map_pin'
@@ -1092,7 +1186,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
       // 1. Immediately update CityDataContext, Live Government Dispatch Inbox & localStorage
       const { ticket: newTicket, dispatchMessage } = await submitComplaint(
         {
-          title: trimmedTitle,
+          title: officialTitle,
           category,
           complaintType: hazardComplaintType,
           serviceSector,
@@ -1101,7 +1195,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
           lat,
           lng,
           severity,
-          description: trimmedDescription,
+          description: officialDescription,
           evidencePreviewUrl: evidenceUrl ?? undefined,
           evidenceFileName: evidenceFileName ?? undefined,
           landmark: trimmedLandmark || undefined,
@@ -1126,10 +1220,10 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
         'Unique Key': newTicket.id,
         'Created Date': newTicket.createdAt,
         Borough: normalizedBorough,
-        'Incident Title': trimmedTitle,
+        'Incident Title': officialTitle,
         'Complaint Type': hazardComplaintType,
         Status: 'Open',
-        Descriptor: trimmedDescription,
+        Descriptor: officialDescription,
         Severity: severity,
         'Street Address': formattedDispatchAddress,
         Latitude: lat,
@@ -1180,7 +1274,11 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
       setSyncToast({ ticketId: newTicket.id, syncResult });
       setConfirmationMsg(
         language === 'ar'
-          ? `تم إنشاء البلاغ ${newTicket.id} بحالة "Open" في ${normalizedBorough} ومزامنته مع جدول Google المباشر.`
+          ? wasTranslated
+            ? `تم إنشاء البلاغ ${newTicket.id} بحالة "${localizeStatus(newTicket.status, language)}" في ${normalizedBorough}، وتم توحيد نص البلاغ تلقائياً إلى الإنجليزية الرسمية ومزامنته مع جدول Google المباشر.`
+            : `تم إنشاء البلاغ ${newTicket.id} بحالة "${localizeStatus(newTicket.status, language)}" في ${normalizedBorough} ومزامنته مع جدول Google المباشر.`
+          : wasTranslated
+          ? `Created 311 ticket ${newTicket.id} (Status: Open · ${normalizedBorough}), standardized report text to formal English, and synced to the live Google Sheet.`
           : `Created 311 ticket ${newTicket.id} (Status: Open · ${normalizedBorough}) and synced to the live Google Sheet.`
       );
       window.setTimeout(() => {
@@ -1221,9 +1319,14 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
               ? 'بوابة المواطن وأكاديمية السلامة المدنية'
               : 'Citizen Portal & 3D Civic Safety Academy'}
           </h1>
+          <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+            {language === 'ar'
+              ? 'أبلغ عن مخاطر الشوارع بالصورة أو الصوت أو الخريطة مع فحص تلقائي للتكرار ضمن 200 متر، أو تدرّب في أكاديمية السلامة.'
+              : 'Report street hazards via photo, voice, or map pin with automatic 200m duplicate checks, or train in the 3D Safety Academy.'}
+          </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 self-start">
           <button
             type="button"
             onClick={() => onTabChange('report')}
@@ -1233,7 +1336,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                 : 'text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
             }`}
           >
-            Tab A · Incident Report & 200m Merger
+            {language === 'ar'
+              ? 'تقديم بلاغ والدمج ضمن 200 متر'
+              : 'Incident Report & 200m Merger'}
           </button>
           <button
             type="button"
@@ -1247,8 +1352,8 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
             <Shield className="w-3.5 h-3.5" />
             <span>
               {language === 'ar'
-                ? 'التبويب ب · أكاديمية السلامة 3D (12 مستوى)'
-                : 'Tab B · 3D Safety Academy (12 Levels)'}
+                ? 'أكاديمية السلامة ثلاثية الأبعاد (12 مستوى)'
+                : '3D Safety Academy (12 Levels)'}
             </span>
           </button>
         </div>
@@ -1440,7 +1545,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                           {visionResult.responsibleAgency}
                         </span>
                         <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                          {visionResult.severity}
+                          {localizeSeverity(visionResult.severity, language)}
                         </span>
                       </div>
                       <div className="text-xs font-semibold text-[#0F172A] dark:text-white">
@@ -1488,7 +1593,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                               ? 'تمت مراجعة وتأكيد حقول الذكاء الاصطناعي — جاهز للإرسال'
                               : 'AI-Detected Fields Reviewed & Confirmed'
                             : language === 'ar'
-                            ? 'مراجعة وتعديل قبل الإرسال (Review & Edit before Submit)'
+                            ? 'مراجعة وتعديل الحقول قبل الإرسال'
                             : 'Review & Edit before Submit'}
                         </div>
                         <div className="text-[11px] opacity-90">
@@ -1522,7 +1627,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                Quick Street Intersection Preset (Tests 200m Radius)
+                {language === 'ar'
+                  ? 'تقاطع شوارع تجريبي سريع (لاختبار نطاق الدمج 200 متر)'
+                  : 'Quick Street Intersection Preset (Tests 200m Radius)'}
               </label>
               <select
                 onChange={(e) => handlePresetChange(Number(e.target.value))}
@@ -1540,7 +1647,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  {language === 'ar' ? 'نوع الشكوى (Complaint Type)' : 'Complaint Type (NYC 311)'}
+                  {language === 'ar' ? 'نوع الشكوى (NYC 311)' : 'Complaint Type (NYC 311)'}
                 </label>
                 <select
                   value={complaintType}
@@ -1568,7 +1675,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  {language === 'ar' ? 'قطاع الخدمة (Service Sector)' : 'Service Sector'}
+                  {language === 'ar' ? 'قطاع الخدمة' : 'Service Sector'}
                 </label>
                 <select
                   value={serviceSector}
@@ -1589,7 +1696,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  {language === 'ar' ? 'فئة الخطر (Hazard Category)' : 'Hazard Category'}
+                  {language === 'ar' ? 'فئة الخطر' : 'Hazard Category'}
                 </label>
                 <select
                   value={category}
@@ -1615,7 +1722,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  {language === 'ar' ? 'الحي (Borough)' : 'Borough'}
+                  {language === 'ar' ? 'الحي' : 'Borough'}
                 </label>
                 <select
                   value={borough}
@@ -1638,7 +1745,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                   {t.etaCardTitle}
                 </span>
                 <span className="text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-white/80 dark:bg-[#0F172A] border border-sky-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
-                  {metrics.totalRequests.toLocaleString()} NYC 311 Avg
+                  {language === 'ar'
+                    ? `متوسط ${metrics.totalRequests.toLocaleString()} سجل NYC 311`
+                    : `${metrics.totalRequests.toLocaleString()} NYC 311 Avg`}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1854,9 +1963,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                   }
                   className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
                 >
-                  <option value="Critical">Critical</option>
-                  <option value="High">High</option>
-                  <option value="Moderate">Moderate</option>
+                  <option value="Critical">{localizeSeverity('Critical', language)}</option>
+                  <option value="High">{localizeSeverity('High', language)}</option>
+                  <option value="Moderate">{localizeSeverity('Moderate', language)}</option>
                 </select>
               </div>
             </div>
@@ -1866,7 +1975,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                 <div className="sm:col-span-4">
                   <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
-                    {language === 'ar' ? 'خط العرض (Latitude)' : 'Latitude'}
+                    {language === 'ar' ? 'خط العرض' : 'Latitude'}
                   </label>
                   <input
                     type="number"
@@ -1878,7 +1987,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                 </div>
                 <div className="sm:col-span-4">
                   <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
-                    {language === 'ar' ? 'خط الطول (Longitude)' : 'Longitude'}
+                    {language === 'ar' ? 'خط الطول' : 'Longitude'}
                   </label>
                   <input
                     type="number"
@@ -1935,7 +2044,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                Incident Summary Title
+                {language === 'ar' ? 'عنوان ملخص البلاغ' : 'Incident Summary Title'}
               </label>
               <input
                 type="text"
@@ -1988,7 +2097,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
             {/* Drag-and-Drop Photo Evidence Preview */}
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                Photo Evidence (Drag & Drop or Browse)
+                {language === 'ar'
+                  ? 'دليل مصوّر (اسحب الصورة هنا أو اختر من جهازك)'
+                  : 'Photo Evidence (Drag & Drop or Browse)'}
               </label>
               <div
                 onDragOver={(e) => {
@@ -2012,7 +2123,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                     <Loader2 className="w-5 h-5 animate-spin text-[#38BDF8]" />
                     <span>
                       {language === 'ar'
-                        ? 'جارٍ ضغط الصورة إلى Base64 (حد أقصى 800px)...'
+                        ? 'جارٍ ضغط الصورة وتجهيزها للرفع (حد أقصى 800px)...'
                         : 'Compressing photo evidence (max 800px Base64)...'}
                     </span>
                   </div>
@@ -2020,9 +2131,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                   <div className="flex flex-col items-center text-center gap-2">
                     <Upload className="w-6 h-6 text-slate-400" />
                     <div className="text-xs text-slate-600 dark:text-slate-300">
-                      Drop street hazard photo here, or{' '}
+                      {language === 'ar' ? 'اسحب صورة الخطر إلى هنا، أو ' : 'Drop street hazard photo here, or '}
                       <label className="font-semibold text-blue-700 dark:text-blue-400 underline cursor-pointer">
-                        browse files
+                        {language === 'ar' ? 'تصفّح الملفات' : 'browse files'}
                         <input
                           type="file"
                           accept="image/*"
@@ -2036,14 +2147,16 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                       onClick={() => void handleAttachSamplePhoto()}
                       className="mt-1 px-3 py-1 rounded border border-slate-300 dark:border-slate-600 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
                     >
-                      Attach Sample NYC Street Photo
+                      {language === 'ar'
+                        ? 'إرفاق صورة تجريبية لشارع في نيويورك'
+                        : 'Attach Sample NYC Street Photo'}
                     </button>
                   </div>
                 ) : (
                   <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
                     <img
                       src={evidenceUrl}
-                      alt="Uploaded incident photo evidence preview"
+                      alt={language === 'ar' ? 'معاينة صورة الدليل المرفقة' : 'Uploaded incident photo evidence preview'}
                       referrerPolicy="no-referrer"
                       className="w-32 h-24 object-cover rounded border border-slate-300 dark:border-slate-700 shrink-0"
                     />
@@ -2052,7 +2165,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                         {evidenceFileName}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
-                        {evidenceSizeKb} KB · Compressed ≤800px Base64 · Ready for Drive & 311 sync
+                        {language === 'ar'
+                          ? `${evidenceSizeKb} كيلوبايت · مضغوطة ≤800px · جاهزة للمزامنة مع NYC 311`
+                          : `${evidenceSizeKb} KB · Compressed ≤800px Base64 · Ready for Drive & 311 sync`}
                       </div>
                       <button
                         type="button"
@@ -2064,7 +2179,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
-                        <span>Remove Photo</span>
+                        <span>{language === 'ar' ? 'إزالة الصورة' : 'Remove Photo'}</span>
                       </button>
                     </div>
                   </div>
@@ -2100,7 +2215,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                       <span className="text-xs font-bold text-[#0F172A] dark:text-white">
                         {language === 'ar'
                           ? 'تقديم البلاغ كمجهول الهوية'
-                          : 'Submit Anonymously (تقديم البلاغ كمجهول الهوية)'}
+                          : 'Submit Anonymously'}
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border ${
@@ -2137,7 +2252,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                   type="button"
                   role="switch"
                   aria-checked={submitAnonymously}
-                  aria-label="Submit Anonymously"
+                  aria-label={language === 'ar' ? 'تقديم البلاغ كمجهول الهوية' : 'Submit Anonymously'}
                   onClick={() => setSubmitAnonymously((prev) => !prev)}
                   className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#10B981] ${
                     submitAnonymously
@@ -2188,7 +2303,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                             : lastSubmittedReceipt.ticket.reporterAlias ||
                               'Verified Citizen'}{' '}
                           · {language === 'ar' ? 'الحالة:' : 'Status:'}{' '}
-                          {lastSubmittedReceipt.ticket.status} ·{' '}
+                          {localizeStatus(lastSubmittedReceipt.ticket.status, language)} ·{' '}
                           {language === 'ar' ? 'الإجمالي الموثق:' : 'Live Total:'}{' '}
                           {metrics.totalRequests.toLocaleString()}
                         </div>
@@ -2272,11 +2387,11 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
 
               const sourceModeLabel = visionResult
                 ? language === 'ar'
-                  ? 'معاينة التصنيف الذكي بالصورة (AI Photo Triage)'
+                  ? 'معاينة التصنيف الذكي بالصورة'
                   : 'AI Photo Extraction Preview'
                 : aiTranscribedInfo
                 ? language === 'ar'
-                  ? 'معاينة التصنيف الصوتي الذكي (Voice-to-Text AI)'
+                  ? 'معاينة التصنيف الصوتي الذكي'
                   : 'Voice-to-Text AI Extraction Preview'
                 : language === 'ar'
                 ? 'معاينة البلاغ المرفق بصورة قبل الإرسال'
@@ -2291,7 +2406,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
 
               return (
                 <section
-                  aria-label="Pre-Submission AI Extraction Summary"
+                  aria-label={language === 'ar' ? 'ملخص التصنيف الذكي قبل الإرسال' : 'Pre-Submission AI Extraction Summary'}
                   className="rounded-xl border border-teal-500/40 bg-slate-50 dark:bg-[#0B1424] p-4 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
@@ -2318,11 +2433,6 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                           ? PRIMARY_SECTOR_LABELS_AR[extractedSector]
                           : extractedSector}
                       </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                        {language === 'ar'
-                          ? extractedSector
-                          : PRIMARY_SECTOR_LABELS_AR[extractedSector]}
-                      </div>
                     </div>
 
                     <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] space-y-1">
@@ -2334,7 +2444,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-xs font-bold ${severityAccentClass}`}
                         >
                           <AlertTriangle className="w-3 h-3 shrink-0" />
-                          <span>{extractedSeverity}</span>
+                          <span>{localizeSeverity(extractedSeverity, language)}</span>
                         </span>
                       </div>
                       <div className="text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400">
@@ -2363,7 +2473,12 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
               );
             })()}
 
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+            <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <Languages className="w-4 h-4 shrink-0 mt-0.5 text-[#0284C7] dark:text-[#38BDF8]" />
+              <span>{t.reportEnglishNormalizationNote}</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               {nearbyDuplicate && (
                 <button
                   type="button"
@@ -2391,7 +2506,11 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                   <PlusCircle className="w-4 h-4" />
                 )}
                 <span>
-                  {language === 'ar'
+                  {submitting
+                    ? language === 'ar'
+                      ? 'جارٍ التوحيد والإرسال...'
+                      : 'Standardizing & Submitting...'
+                    : language === 'ar'
                     ? 'إرسال بلاغ 311 ومزامنته'
                     : 'Submit Complaint & Sync to Civic Pipeline'}
                 </span>
@@ -2536,7 +2655,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                     </div>
                     <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
-                        {t.agency} · {t.status} · ({t.lat.toFixed(4)},{' '}
+                        {t.agency} · {localizeStatus(t.status, language)} · ({t.lat.toFixed(4)},{' '}
                         {t.lng.toFixed(4)})
                       </div>
                       <button
@@ -2544,7 +2663,11 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                         disabled={exportingTicketId === t.id}
                         onClick={() => void handleDownloadPdf(t)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-semibold text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-                        title="Download formatted PDF summary for your records"
+                        title={
+                          language === 'ar'
+                            ? 'تحميل ملخص PDF منسّق لسجلاتك'
+                            : 'Download formatted PDF summary for your records'
+                        }
                       >
                         {exportingTicketId === t.id ? (
                           <Loader2 className="w-3 h-3 animate-spin" />
@@ -2639,7 +2762,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                 <span className="font-mono-tabular text-[#38BDF8]">
                   {syncToast.ticketId}
                 </span>
-                <span className="text-[#10B981]">· Open</span>
+                <span className="text-[#10B981]">
+                  · {localizeStatus('Open', language)}
+                </span>
               </div>
               <div className="text-slate-200">
                 {syncToast.syncResult.mode === 'synced-webhook'
@@ -2682,7 +2807,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
               <button
                 type="button"
                 onClick={() => setLightboxPhoto(null)}
-                aria-label="Close photo preview"
+                aria-label={language === 'ar' ? 'إغلاق معاينة الصورة' : 'Close photo preview'}
                 className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-[#1E293B] cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
@@ -2724,7 +2849,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
               <button
                 type="button"
                 onClick={() => setDuplicatePromptMatch(null)}
-                aria-label="Close duplicate check modal"
+                aria-label={language === 'ar' ? 'إغلاق نافذة التحقق من التكرار' : 'Close duplicate check modal'}
                 className="p-1 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -2748,8 +2873,10 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                     {duplicatePromptMatch.ticket.id}
                   </span>
                   <span className="font-mono-tabular text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                    {duplicatePromptMatch.distanceM}m ·{' '}
-                    {duplicatePromptMatch.ticket.severity}
+                    {language === 'ar'
+                      ? `${duplicatePromptMatch.distanceM} م`
+                      : `${duplicatePromptMatch.distanceM}m`}{' '}
+                    · {localizeSeverity(duplicatePromptMatch.ticket.severity, language)}
                   </span>
                 </div>
                 <div className="font-bold text-[#0F172A] dark:text-white">
@@ -2806,7 +2933,7 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
               <button
                 type="button"
                 onClick={stopLiveCamera}
-                aria-label="Close live camera"
+                aria-label={language === 'ar' ? 'إغلاق الكاميرا المباشرة' : 'Close live camera'}
                 className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />

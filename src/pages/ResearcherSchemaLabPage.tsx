@@ -38,6 +38,7 @@ interface StarTableDef {
   id: SchemaTableId;
   role: 'FACT' | 'DIMENSION';
   rowCount: string;
+  rowCountAr: string;
   titleEn: string;
   titleAr: string;
   summaryEn: string;
@@ -52,6 +53,7 @@ const STAR_SCHEMA_TABLES: Record<SchemaTableId, StarTableDef> = {
     id: 'fact_311_requests',
     role: 'FACT',
     rowCount: '928,384 verified rows',
+    rowCountAr: '928,384 صف موثّق',
     titleEn: 'fact_311_requests',
     titleAr: 'جدول الحقائق (fact_311_requests)',
     summaryEn:
@@ -84,6 +86,7 @@ const STAR_SCHEMA_TABLES: Record<SchemaTableId, StarTableDef> = {
     id: 'dim_borough',
     role: 'DIMENSION',
     rowCount: '5 boroughs · 59 CDs',
+    rowCountAr: '5 أحياء · 59 منطقة مجتمعية',
     titleEn: 'dim_borough',
     titleAr: 'بُعد الأحياء (dim_borough)',
     summaryEn:
@@ -110,6 +113,7 @@ const STAR_SCHEMA_TABLES: Record<SchemaTableId, StarTableDef> = {
     id: 'dim_date_time',
     role: 'DIMENSION',
     rowCount: '52,584 hourly slots',
+    rowCountAr: '52,584 فترة ساعية',
     titleEn: 'dim_date_time',
     titleAr: 'بُعد التاريخ والوقت (dim_date_time)',
     summaryEn:
@@ -136,6 +140,7 @@ const STAR_SCHEMA_TABLES: Record<SchemaTableId, StarTableDef> = {
     id: 'dim_agency',
     role: 'DIMENSION',
     rowCount: '14 NYC agencies',
+    rowCountAr: '14 وكالة بلدية',
     titleEn: 'dim_agency',
     titleAr: 'بُعد الوكالات (dim_agency)',
     summaryEn:
@@ -160,6 +165,7 @@ const STAR_SCHEMA_TABLES: Record<SchemaTableId, StarTableDef> = {
     id: 'dim_complaint_type',
     role: 'DIMENSION',
     rowCount: '186 normalized types',
+    rowCountAr: '186 نوع بلاغ موحّد',
     titleEn: 'dim_complaint_type',
     titleAr: 'بُعد أنواع البلاغات (dim_complaint_type)',
     summaryEn:
@@ -400,7 +406,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
               : 'Data Engineering & Modeling Lab · 928,384 Verified Records · 1 Fact + 4 Dimensions'}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
-            {isAr ? 'مختبر البيانات ومخطط Star Schema' : 'Dataset & Star Schema Lab'}
+            {isAr ? 'مختبر البيانات ومخطط النجمة' : 'Dataset & Star Schema Lab'}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
             {isAr
@@ -464,11 +470,11 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-[#38BDF8]" />
               <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
-                {isAr ? 'هيكل نموذج النجمة (Star Schema)' : 'Interactive Star Schema Model'}
+                {isAr ? 'هيكل نموذج النجمة' : 'Interactive Star Schema Model'}
               </h2>
             </div>
             <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
-              1 Fact · 4 Dims
+              {isAr ? '1 حقائق · 4 أبعاد' : '1 Fact · 4 Dims'}
             </span>
           </div>
 
@@ -484,10 +490,10 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
           >
             <div className="flex items-center justify-between gap-2 text-[11px] font-mono-tabular">
               <span className="font-bold text-[#0284C7] dark:text-[#38BDF8]">
-                FACT TABLE
+                {isAr ? 'جدول الحقائق' : 'FACT TABLE'}
               </span>
               <span className="text-slate-500 dark:text-slate-400">
-                928,384 rows
+                {isAr ? '928,384 صف' : '928,384 rows'}
               </span>
             </div>
             <div className="mt-1 text-sm font-bold font-mono-tabular text-[#0F172A] dark:text-white">
@@ -503,7 +509,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
           {/* Cardinality Divider */}
           <div className="flex items-center justify-center gap-2 text-[11px] font-mono-tabular text-slate-400">
             <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-            <span>Many-to-One (* : 1) Relationships</span>
+            <span>{isAr ? 'علاقات متعدد إلى واحد (* : 1)' : 'Many-to-One (* : 1) Relationships'}</span>
             <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
           </div>
 
@@ -525,7 +531,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
                 >
                   <div className="flex items-center justify-between text-[10px] font-mono-tabular">
                     <span className="font-bold text-[#059669] dark:text-[#10B981]">
-                      DIMENSION
+                      {isAr ? 'جدول بُعد' : 'DIMENSION'}
                     </span>
                     <span className="text-slate-400">{dim.joinKey}</span>
                   </div>
@@ -533,7 +539,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
                     {dim.id}
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    {dim.rowCount}
+                    {isAr ? dim.rowCountAr : dim.rowCount}
                   </div>
                 </button>
               );
@@ -552,11 +558,11 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
                 </span>
                 <span className="text-slate-400">·</span>
                 <span className="text-[#0284C7] dark:text-[#38BDF8]">
-                  {activeTable.role}
+                  {isAr ? (activeTable.role === 'FACT' ? 'حقائق' : 'بُعد') : activeTable.role}
                 </span>
                 <span className="text-slate-400">·</span>
                 <span className="text-slate-500 dark:text-slate-400">
-                  {activeTable.rowCount}
+                  {isAr ? activeTable.rowCountAr : activeTable.rowCount}
                 </span>
               </div>
               <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
@@ -607,9 +613,12 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
           {/* Sample JSON Record Preview */}
           <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#090D16]">
             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
-              {isAr ? 'نموذج سجل نظيف (Sample Row)' : 'Validated Sample Record (JSON)'}
+              {isAr ? 'نموذج سجل مُتحقَّق منه (JSON)' : 'Validated Sample Record (JSON)'}
             </div>
-            <pre className="p-3 rounded-lg bg-[#0B1120] border border-slate-800 text-[11px] font-mono-tabular text-emerald-300 overflow-x-auto leading-relaxed">
+            <pre
+              dir="ltr"
+              className="p-3 rounded-lg bg-[#0B1120] border border-slate-800 text-[11px] font-mono-tabular text-emerald-300 overflow-x-auto leading-relaxed text-left"
+            >
               {JSON.stringify(activeTable.sampleRow, null, 2)}
             </pre>
           </div>
@@ -636,7 +645,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
             <GitBranch className="w-3.5 h-3.5 text-[#10B981]" />
-            <span>CI/CD Daily Sync · 03:00 UTC</span>
+            <span>{isAr ? 'مزامنة يومية مؤتمتة · 03:00 UTC' : 'CI/CD Daily Sync · 03:00 UTC'}</span>
           </span>
         </div>
 
@@ -677,7 +686,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#090D16] p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
             <div className="lg:col-span-5 space-y-1">
               <div className="text-xs font-mono-tabular font-semibold text-[#10B981]">
-                Stage {activeStage.step} · {activeStage.tech}
+                {isAr ? `المرحلة ${activeStage.step}` : `Stage ${activeStage.step}`} · {activeStage.tech}
               </div>
               <h3 className="text-sm font-bold text-[#0F172A] dark:text-white">
                 {isAr ? activeStage.titleAr : activeStage.titleEn}
@@ -687,7 +696,10 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
               </p>
             </div>
             <div className="lg:col-span-7">
-              <pre className="p-3.5 rounded-lg bg-[#0B1120] border border-slate-800 text-[11px] font-mono-tabular text-sky-300 overflow-x-auto leading-relaxed">
+              <pre
+                dir="ltr"
+                className="p-3.5 rounded-lg bg-[#0B1120] border border-slate-800 text-[11px] font-mono-tabular text-sky-300 overflow-x-auto leading-relaxed text-left"
+              >
                 {activeStage.snippet}
               </pre>
             </div>
