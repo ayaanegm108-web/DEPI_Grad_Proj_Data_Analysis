@@ -135,9 +135,10 @@ interface FirebaseContextValue {
   savedReports: SavedCitizenReportDoc[];
   bookmarkedTickets: BookmarkedTicketDoc[];
   filterPresets: SavedFilterPresetDoc[];
-  signInWithGoogle: () => Promise<boolean>;
+  signInWithGoogle: (loginHint?: string) => Promise<boolean>;
   signOutUser: () => Promise<void>;
   saveUserPreferences: (prefs: PersistedUserPrefs) => Promise<void>;
+  saveUserProfileInfo: (info: { displayName?: string; email?: string }) => Promise<boolean>;
   saveCitizenReport: (ticket: CivicTicket) => Promise<boolean>;
   deleteSavedReport: (reportDocId: string) => Promise<void>;
   toggleTicketBookmark: (input: SaveBookmarkInput) => Promise<'added' | 'removed' | null>;
@@ -479,10 +480,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [authReady, uid, profileDocReady]);
 
-  const signInWithGoogle = useCallback(async (): Promise<boolean> => {
+  const signInWithGoogle = useCallback(async (loginHint?: string): Promise<boolean> => {
     setAuthBusy(true);
     setAuthError(null);
     try {
+      const trimmedHint = typeof loginHint === 'string' ? loginHint.trim() : '';
+      if (trimmedHint && trimmedHint.includes('@')) {
+        googleProvider.setCustomParameters({
+          prompt: 'select_account',
+          login_hint: trimmedHint,
+        });
+      } else {
+        googleProvider.setCustomParameters({ prompt: 'select_account' });
+      }
       await signInWithPopup(auth, googleProvider);
       return true;
     } catch (err: unknown) {
@@ -545,6 +555,29 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
         const nextPrefs = { preferredRole: safeRole, preferredLanguage: safeLang };
         lastSavedPrefsRef.current = nextPrefs;
         setPersistedPrefs(nextPrefs);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid, profileDocReady]
+  );
+
+  const saveUserProfileInfo = useCallback(
+    async (info: { displayName?: string; email?: string }): Promise<boolean> => {
+      if (!uid || !profileDocReady) return false;
+      const payload: Record<string, unknown> = {
+        updatedAt: serverTimestamp(),
+      };
+      if (typeof info.displayName === 'string') {
+        payload.displayName = clampString(info.displayName, BLUEPRINT_LIMITS.displayNameMax);
+      }
+      if (typeof info.email === 'string') {
+        payload.email = clampString(info.email, BLUEPRINT_LIMITS.emailMax);
+      }
+      const path = `users/${uid}`;
+      try {
+        await updateDoc(doc(db, 'users', uid), payload);
+        return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
       }
@@ -728,6 +761,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({
         signInWithGoogle,
         signOutUser,
         saveUserPreferences,
+        saveUserProfileInfo,
         saveCitizenReport,
         deleteSavedReport,
         toggleTicketBookmark,

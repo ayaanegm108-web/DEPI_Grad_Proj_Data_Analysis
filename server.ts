@@ -1,9 +1,17 @@
 import 'dotenv/config';
 import express from 'express';
+import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { WebSocketServer, WebSocket } from 'ws';
+import {
+  GoogleGenAI,
+  LiveServerMessage,
+  Modality,
+  ThinkingLevel,
+  Type,
+} from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,6 +52,29 @@ function getDecisionsClient() {
       },
     },
   });
+}
+
+// Dedicated module-scope v1beta client for Gemini Live API (gemini-4-live)
+let cachedLiveAi: GoogleGenAI | null = null;
+function getLiveClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY is not configured. Please check Settings > Secrets in AI Studio.'
+    );
+  }
+  if (!cachedLiveAi) {
+    cachedLiveAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedLiveAi;
 }
 
 function getMapsApiKey(): string {
@@ -2001,7 +2032,7 @@ Rules:
 
         const rationaleRes = await withTimeout(
           ai.models.generateContent({
-            model: 'gemini-3.1-flash-lite',
+            model: 'gemini-3.5-flash-lite',
             contents: `Write a crisp 1-line municipal dispatcher rationale (max 140 characters, single sentence, no markdown) in ${targetLangName} for each triaged NYC 311 ticket explaining WHY the assigned priorityLevel and recommendedAgency fit the incident. Keep agency codes (FDNY, ConEd, NYPD, HPD, DOT, DSNY, DEP) intact.\n\nData:\n${JSON.stringify(summaryPayload)}`,
             config: {
               responseMimeType: 'application/json',
@@ -2105,7 +2136,212 @@ Rules:
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+
+  // Real-time Gemini Live Voice WebSocket Bridge (/api/gemini/live)
+  const liveWss = new WebSocketServer({ noServer: true });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    try {
+      const reqUrl = new URL(
+        req.url || '/',
+        `http://${req.headers.host || 'localhost'}`
+      );
+      if (reqUrl.pathname === '/api/gemini/live') {
+        liveWss.handleUpgrade(req, socket, head, (ws) => {
+          liveWss.emit('connection', ws, req);
+        });
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
+
+  liveWss.on('connection', (clientWs: WebSocket) => {
+    let liveSession: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null =
+      null;
+    let sessionReadyPromise: Promise<void> | null = null;
+    let closed = false;
+
+    const safeSend = (payload: Record<string, unknown>) => {
+      if (!closed && clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify(payload));
+      }
+    };
+
+    const closeAll = () => {
+      if (closed) return;
+      closed = true;
+      if (liveSession) {
+        try {
+          liveSession.close();
+        } catch {
+          // ignore close errors
+        }
+        liveSession = null;
+      }
+    };
+
+    clientWs.on('message', (raw) => {
+      if (closed) return;
+      let msg: {
+        type?: string;
+        data?: string;
+        language?: string;
+        activeRole?: string;
+        contextSummary?: string;
+        liveDataContext?: string;
+      };
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'init' && !sessionReadyPromise) {
+        const langCode = typeof msg.language === 'string' ? msg.language : 'en';
+        const roleCode =
+          typeof msg.activeRole === 'string' ? msg.activeRole : 'citizen';
+        const langName = LANGUAGE_NAMES_FOR_TRIAGE[langCode] || 'English';
+        const roleLabel =
+          roleCode === 'official'
+            ? 'Government Official / Mayor (focus on SLA compliance, dispatch triage, borough backlog, agency operations, and equity)'
+            : roleCode === 'researcher'
+            ? 'Data Researcher / Analyst (focus on 2026 NYC 311 dataset structure, star schema tables, borough statistics, and trends)'
+            : 'Citizen / NYC Resident (focus on filing 311 reports, public safety tips, neighborhood status, and clear helpful answers)';
+
+        const contextSnippet =
+          typeof msg.contextSummary === 'string'
+            ? msg.contextSummary.slice(0, 1200)
+            : '';
+        const liveSnapshot =
+          typeof msg.liveDataContext === 'string'
+            ? msg.liveDataContext.slice(0, 4500)
+            : '';
+
+        const voiceInstruction = [
+          NYC_311_DATASET_SYSTEM_INSTRUCTION,
+          `ACTIVE USER ROLE: ${roleLabel}.`,
+          `SPOKEN LANGUAGE: Respond naturally and concisely in ${langName} (matching the user's spoken language if they switch).`,
+          'VOICE CONVERSATION STYLE: Keep spoken answers clear, warm, and concise (2 to 4 short sentences) without reading markdown symbols, asterisks, or raw bullet syntax aloud. Always cite verified 2026 City Pulse numbers accurately (3,598,826 total records / 3.60M, 60.5% SLA vs 85.0% target, 93.86% closure rate, 140.27 hrs average resolution, 7.32 hrs median).',
+          contextSnippet ? `ACTIVE WORKSPACE CONTEXT: ${contextSnippet}` : '',
+          liveSnapshot ? `LIVE CITY PULSE DATA CONTEXT:\n${liveSnapshot}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
+        sessionReadyPromise = (async () => {
+          try {
+            const liveAi = getLiveClient();
+            const session = await liveAi.live.connect({
+              model: 'gemini-4-live',
+              config: {
+                responseModalities: [Modality.AUDIO],
+                inputAudioTranscription: {},
+                outputAudioTranscription: {},
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: 'Kore' },
+                  },
+                },
+                systemInstruction: voiceInstruction,
+              },
+              callbacks: {
+                onmessage: (message: LiveServerMessage) => {
+                  const content = message.serverContent;
+                  if (content?.inputTranscription?.text) {
+                    safeSend({
+                      type: 'input_transcript',
+                      text: content.inputTranscription.text,
+                    });
+                  }
+                  if (content?.outputTranscription?.text) {
+                    safeSend({
+                      type: 'output_transcript',
+                      text: content.outputTranscription.text,
+                    });
+                  }
+                  for (const part of content?.modelTurn?.parts ?? []) {
+                    if (part.inlineData?.data) {
+                      safeSend({
+                        type: 'audio',
+                        data: part.inlineData.data,
+                      });
+                    }
+                  }
+                  if (content?.interrupted) {
+                    safeSend({ type: 'interrupted' });
+                  }
+                  if (content?.turnComplete) {
+                    safeSend({ type: 'turn_complete' });
+                  }
+                },
+                onerror: (errEvent: unknown) => {
+                  const errMsg =
+                    errEvent instanceof Error
+                      ? errEvent.message
+                      : 'Gemini Live voice session error.';
+                  safeSend({ type: 'error', message: errMsg });
+                },
+                onclose: () => {
+                  safeSend({ type: 'closed' });
+                  closeAll();
+                },
+              },
+            });
+
+            if (closed) {
+              session.close();
+              return;
+            }
+            liveSession = session;
+            safeSend({ type: 'ready' });
+          } catch (err: unknown) {
+            const parsed = parseGeminiError(err);
+            console.error('[gemini-live] Failed to connect voice session:', err);
+            safeSend({ type: 'error', message: parsed.message });
+            closeAll();
+          }
+        })();
+        return;
+      }
+
+      if (msg.type === 'audio' && typeof msg.data === 'string') {
+        const audioData = msg.data;
+        if (liveSession) {
+          try {
+            liveSession.sendRealtimeInput({
+              audio: { data: audioData, mimeType: 'audio/pcm;rate=16000' },
+            });
+          } catch {
+            // session closed
+          }
+        } else if (sessionReadyPromise) {
+          void sessionReadyPromise.then(() => {
+            if (liveSession && !closed) {
+              try {
+                liveSession.sendRealtimeInput({
+                  audio: { data: audioData, mimeType: 'audio/pcm;rate=16000' },
+                });
+              } catch {
+                // session closed
+              }
+            }
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'stop') {
+        closeAll();
+      }
+    });
+
+    clientWs.on('close', closeAll);
+    clientWs.on('error', closeAll);
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`City Pulse server running at http://0.0.0.0:${PORT}`);
   });
 }

@@ -1532,6 +1532,12 @@ export {
   type FirebaseAuthStrings,
 } from './i18nFirebaseAuth';
 
+export {
+  getWorkspaceShellStrings,
+  type WorkspaceShellStrings,
+} from './i18nWorkspaceShell';
+
+
 
 
 

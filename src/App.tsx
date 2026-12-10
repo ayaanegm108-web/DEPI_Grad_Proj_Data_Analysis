@@ -13,13 +13,16 @@ import { CityDataProvider, useCityData } from './context/CityDataContext';
 import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
 import { getUiStrings, isRtlLanguage } from './i18n';
 import { TopNav } from './components/TopNav';
+import { WorkspaceSidebar } from './components/WorkspaceSidebar';
+import { SettingsDrawer } from './components/SettingsDrawer';
+import { LiveAgencyDispatchInbox } from './components/LiveAgencyDispatchInbox';
 import { FloatingCopilotDrawer } from './components/FloatingCopilotDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomePage } from './pages/HomePage';
 import { CityExplorerPage } from './pages/CityExplorerPage';
 import { CitizenPortalPage } from './pages/CitizenPortalPage';
 import { AnalyticsHubPage } from './pages/AnalyticsHubPage';
-import { AccountCopilotPage } from './pages/AccountCopilotPage';
+import { AccountCopilotPage, ProfilePageTab } from './pages/AccountCopilotPage';
 import { OfficialDispatchPage } from './pages/OfficialDispatchPage';
 import { ResearcherTrendsPage } from './pages/ResearcherTrendsPage';
 import { ResearcherSchemaLabPage } from './pages/ResearcherSchemaLabPage';
@@ -37,8 +40,9 @@ const ROLE_ALLOWED_PAGES: Record<AppRole, PageId[]> = {
     'analytics',
     'official_dispatch',
     'official_settings',
+    'account',
   ],
-  researcher: ['researcher_trends', 'researcher_schema', 'analytics'],
+  researcher: ['researcher_trends', 'researcher_schema', 'analytics', 'account'],
 };
 
 const STORAGE_KEYS = {
@@ -46,6 +50,7 @@ const STORAGE_KEYS = {
   role: 'citypulse_role_v1',
   badges: 'citypulse_badges_v1',
   profile: 'citypulse_profile_v1',
+  sidebarCollapsed: 'citypulse_sidebar_collapsed_v1',
 };
 
 const DEFAULT_THEME: ThemeSettings = {
@@ -98,6 +103,11 @@ function AppContent() {
   const [appliedCloudPrefsForUid, setAppliedCloudPrefsForUid] = useState<string | null>(null);
   const [citizenTab, setCitizenTab] = useState<'report' | 'academy'>('report');
   const [academyMissionId, setAcademyMissionId] = useState<number>(1);
+  // Closed by default on load for generous breathing room & zero visual clutter
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [profilePageTab, setProfilePageTab] = useState<ProfilePageTab>('details');
+  const [dispatchInboxOpen, setDispatchInboxOpen] = useState<boolean>(false);
 
   const [mapsApiKey, setMapsApiKey] = useState<string>(
     import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
@@ -216,13 +226,21 @@ function AppContent() {
     );
   }, [firebaseUser, prefsLoaded, persistedPrefs, appliedCloudPrefsForUid]);
 
-  // Reflect Google profile name/email/photo when signed in without wiping local guest fields
+  // Reflect Google profile name/email/photo when signed in, while preserving user-edited saved profile fields
   const effectiveProfile: UserProfile = firebaseUser
     ? {
         ...profile,
-        fullName: firebaseUser.displayName || profile.fullName,
-        email: firebaseUser.email || profile.email,
-        avatar: firebaseUser.photoURL || profile.avatar,
+        fullName:
+          profile.fullName && profile.fullName !== DEFAULT_PROFILE.fullName
+            ? profile.fullName
+            : firebaseUser.displayName || profile.fullName,
+        email:
+          profile.email && profile.email !== DEFAULT_PROFILE.email
+            ? profile.email
+            : firebaseUser.email || profile.email,
+        avatar:
+          profile.avatarDataUrl ||
+          (profile.avatarPresetId ? profile.avatar : firebaseUser.photoURL || profile.avatar),
       }
     : profile;
 
@@ -243,9 +261,13 @@ function AppContent() {
   );
 
   const handleChangeRole = useCallback(
-    (nextRole: AppRole) => {
+    (nextRole: AppRole, targetPage?: PageId) => {
       setActiveRole(nextRole);
-      setActivePage(getDefaultPageForRole(nextRole));
+      const nextPage =
+        targetPage && ROLE_ALLOWED_PAGES[nextRole].includes(targetPage)
+          ? targetPage
+          : getDefaultPageForRole(nextRole);
+      setActivePage(nextPage);
       if (firebaseUser) {
         void saveUserPreferences({
           preferredRole: nextRole,
@@ -256,6 +278,24 @@ function AppContent() {
     },
     [firebaseUser, theme.language, saveUserPreferences]
   );
+
+  const handleToggleSidebarFromTopBar = useCallback(() => {
+    setSettingsOpen(false);
+    setDrawerOpen((prev) => !prev);
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    setDrawerOpen(false);
+    setSettingsOpen((prev) => !prev);
+  }, []);
+
+  const handleOpenProfile = useCallback((tab: ProfilePageTab = 'details') => {
+    setDrawerOpen(false);
+    setSettingsOpen(false);
+    setProfilePageTab(tab);
+    setActivePage('account');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const handleNavigate = useCallback(
     (page: PageId, subTab?: 'report' | 'academy') => {
@@ -309,8 +349,34 @@ function AppContent() {
   const appShell = (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090D16] dark:text-[#F1F5F9] transition-colors duration-150"
+      className="min-h-screen w-full flex flex-col overflow-x-clip bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090D16] dark:text-[#F1F5F9] transition-colors duration-150"
     >
+      {/* Closed-by-Default Focused Navigation Drawer (LTR Left / RTL Right) */}
+      <WorkspaceSidebar
+        open={drawerOpen}
+        activeRole={activeRole}
+        activePage={activePage}
+        language={theme.language}
+        profile={effectiveProfile}
+        onClose={() => setDrawerOpen(false)}
+        onNavigate={handleNavigate}
+        onOpenProfile={handleOpenProfile}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenDispatchInbox={() => setDispatchInboxOpen(true)}
+      />
+
+      {/* Compact Gemini-Style Settings Drawer (Profile Access, Appearance, Color Theme, Font, Language & Role) */}
+      <SettingsDrawer
+        open={settingsOpen}
+        activeRole={activeRole}
+        profile={effectiveProfile}
+        theme={theme}
+        onClose={() => setSettingsOpen(false)}
+        onChangeRole={handleChangeRole}
+        onUpdateTheme={handleUpdateTheme}
+        onOpenProfile={handleOpenProfile}
+      />
+
       {quotaExceeded && (
         <div
           role="alert"
@@ -342,13 +408,16 @@ function AppContent() {
         activePage={activePage}
         activeRole={activeRole}
         profile={effectiveProfile}
-        onChangeRole={handleChangeRole}
         onNavigate={handleNavigate}
+        onToggleSidebar={handleToggleSidebarFromTopBar}
+        sidebarOpen={drawerOpen}
+        onOpenSettings={handleOpenSettings}
+        settingsOpen={settingsOpen}
+        onOpenProfile={() => handleOpenProfile('details')}
         theme={theme}
-        onUpdateTheme={handleUpdateTheme}
       />
 
-      <main>
+      <main className="flex-1 min-w-0">
         <ErrorBoundary
           key={`${activeRole}-${activePage}`}
           language={theme.language}
@@ -411,11 +480,14 @@ function AppContent() {
           />
         )}
 
-        {activeRole === 'citizen' && activePage === 'account' && (
+        {/* ================= RESTORED PROFILE PAGE (CONSISTENT ACROSS ALL 3 ROLES) ================= */}
+        {activePage === 'account' && (
           <AccountCopilotPage
             language={theme.language}
             activeRole={activeRole}
-            profile={profile}
+            viewMode="profile"
+            initialTab={profilePageTab}
+            profile={effectiveProfile}
             badges={badges}
             tickets={tickets}
             onSaveProfile={setProfile}
@@ -441,8 +513,8 @@ function AppContent() {
           <OfficialDispatchPage
             language={theme.language}
             officialProfile={{
-              fullName: profile.fullName,
-              agency: profile.agency,
+              fullName: effectiveProfile.fullName,
+              agency: effectiveProfile.agency,
             }}
             onNavigate={handleNavigate}
           />
@@ -452,7 +524,8 @@ function AppContent() {
           <AccountCopilotPage
             language={theme.language}
             activeRole={activeRole}
-            profile={profile}
+            viewMode="official_settings"
+            profile={effectiveProfile}
             badges={badges}
             tickets={tickets}
             onSaveProfile={setProfile}
@@ -482,16 +555,25 @@ function AppContent() {
         </ErrorBoundary>
       </main>
 
+      {/* Government Official Live Agency Dispatch Inbox Drawer */}
+      {activeRole === 'official' && (
+        <LiveAgencyDispatchInbox
+          open={dispatchInboxOpen}
+          onClose={() => setDispatchInboxOpen(false)}
+          language={theme.language}
+        />
+      )}
+
       <ErrorBoundary language={theme.language} sectionLabel="City Pulse AI Assistant">
         <FloatingCopilotDrawer
-        language={theme.language}
-        activeRole={activeRole}
-        activePage={activePage}
-        userProfile={profile}
-        tickets={tickets}
-        badges={badges}
-        onNavigate={handleNavigate}
-      />
+          language={theme.language}
+          activeRole={activeRole}
+          activePage={activePage}
+          userProfile={effectiveProfile}
+          tickets={tickets}
+          badges={badges}
+          onNavigate={handleNavigate}
+        />
       </ErrorBoundary>
     </div>
   );

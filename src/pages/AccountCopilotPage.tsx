@@ -1,10 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
+  Bookmark,
   Camera,
   Check,
   CheckCircle2,
+  FileText,
+  Filter,
+  LogIn,
+  LogOut,
+  Mail,
   Save,
   Trash2,
+  User,
   Webhook,
   Send,
   AlertCircle,
@@ -41,12 +49,22 @@ import {
   NYC_DEMO_LOCATIONS,
 } from '../data/civicFeaturesData';
 import { useCityData } from '../context/CityDataContext';
-import { getUiStrings, TRANSLATIONS } from '../i18n';
+import { useFirebase } from '../context/FirebaseContext';
+import {
+  getFirebaseAuthStrings,
+  getUiStrings,
+  getWorkspaceShellStrings,
+  TRANSLATIONS,
+} from '../i18n';
 import { ANIMAL_AVATARS, CitizenAvatar } from '../components/CitizenAvatar';
+
+export type ProfilePageTab = 'details' | 'activity' | 'signout';
 
 interface AccountCopilotPageProps {
   language: Language;
   activeRole: AppRole;
+  viewMode?: 'profile' | 'official_settings';
+  initialTab?: ProfilePageTab;
   profile: UserProfile;
   badges: SafetyBadge[];
   tickets: CivicTicket[];
@@ -83,15 +101,22 @@ function resizeAvatarDataUrl(dataUrl: string, maxDim = 320): Promise<string> {
 export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
   language,
   activeRole,
+  viewMode,
+  initialTab = 'details',
   profile,
   badges,
+  tickets,
   onSaveProfile,
+  onNavigate,
 }) => {
   const t = TRANSLATIONS[language];
   const ui = getUiStrings(language);
+  const authStrings = getFirebaseAuthStrings(language);
+  const shell = getWorkspaceShellStrings(language);
   const isAr = language === 'ar';
   const isCitizen = activeRole === 'citizen';
   const isOfficial = activeRole === 'official';
+  const showOfficialSettings = viewMode ? viewMode === 'official_settings' : isOfficial;
 
   const {
     metrics,
@@ -107,9 +132,25 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
     resetPowerBiStats,
   } = useCityData();
 
+  const {
+    user: firebaseUser,
+    authBusy,
+    authError,
+    savedReports,
+    bookmarkedTickets,
+    filterPresets,
+    signInWithGoogle,
+    signOutUser,
+    saveUserProfileInfo,
+    deleteSavedReport,
+    toggleTicketBookmark,
+    deleteFilterPreset,
+  } = useFirebase();
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const statsFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [activeProfileTab, setActiveProfileTab] = useState<ProfilePageTab>(initialTab);
   const [draft, setDraft] = useState<UserProfile>({
     ...profile,
     borough: citizenLocation.homeBorough || profile.borough,
@@ -120,6 +161,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
   });
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [zipError, setZipError] = useState<string | null>(null);
   const [placeholderIdx, setPlaceholderIdx] = useState<number>(0);
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -144,6 +186,21 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    setActiveProfileTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    setDraft((prev) => ({
+      ...prev,
+      fullName: profile.fullName || prev.fullName,
+      email: profile.email || prev.email,
+      avatar: profile.avatar || prev.avatar,
+      avatarDataUrl: profile.avatarDataUrl,
+      avatarPresetId: profile.avatarPresetId,
+    }));
+  }, [profile.fullName, profile.email, profile.avatar, profile.avatarDataUrl, profile.avatarPresetId]);
 
   useEffect(() => {
     if (!statsOverride) {
@@ -258,10 +315,57 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
     }));
   };
 
+  const isValidEmailAddress = (raw: string): boolean =>
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim());
+
+  const handleSaveEmailOnly = () => {
+    const trimmedEmail = draft.email.trim();
+    if (!isValidEmailAddress(trimmedEmail)) {
+      setEmailError(shell.emailInvalidError);
+      return;
+    }
+    setEmailError(null);
+    const updated: UserProfile = { ...draft, email: trimmedEmail };
+    setDraft(updated);
+    onSaveProfile(updated);
+    if (firebaseUser) {
+      void saveUserProfileInfo({
+        displayName: updated.fullName,
+        email: trimmedEmail,
+      }).catch(() => undefined);
+    }
+    setSaveToast(shell.emailSavedToast);
+  };
+
+  const handleEmailSignIn = async () => {
+    const trimmedEmail = draft.email.trim();
+    if (trimmedEmail && !isValidEmailAddress(trimmedEmail)) {
+      setEmailError(shell.emailInvalidError);
+      return;
+    }
+    setEmailError(null);
+    if (trimmedEmail) {
+      const updated: UserProfile = { ...draft, email: trimmedEmail };
+      setDraft(updated);
+      onSaveProfile(updated);
+    }
+    const ok = await signInWithGoogle(trimmedEmail || undefined);
+    if (ok && trimmedEmail) {
+      setSaveToast(shell.emailSavedToast);
+    }
+  };
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedAddress = (draft.homeAddress ?? '').trim();
     const trimmedZip = (draft.homeZipCode ?? '').trim();
+    const trimmedEmail = draft.email.trim();
+
+    if (trimmedEmail.length > 0 && !isValidEmailAddress(trimmedEmail)) {
+      setEmailError(shell.emailInvalidError);
+      return;
+    }
+    setEmailError(null);
 
     // Enforce strict 5-digit NYC ZIP validation whenever an address or ZIP is entered
     if ((trimmedAddress.length > 0 || trimmedZip.length > 0) && !isValidFiveDigitZip(trimmedZip)) {
@@ -279,6 +383,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
 
     const normalizedProfile: UserProfile = {
       ...draft,
+      email: trimmedEmail,
       borough: syncedBorough,
       homeAddress: trimmedAddress,
       homeZipCode: trimmedZip,
@@ -291,6 +396,12 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
       address: trimmedAddress,
       zipCode: trimmedZip,
     });
+    if (firebaseUser) {
+      void saveUserProfileInfo({
+        displayName: normalizedProfile.fullName,
+        email: trimmedEmail,
+      }).catch(() => undefined);
+    }
     setSaveToast(t.profileSavedToast);
   };
 
@@ -379,8 +490,8 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
   const activeBoroughMeta =
     BOROUGH_DATA.find((b) => b.id === draft.borough) ?? BOROUGH_DATA[2];
 
-  // Dedicated Government Official View: Agency & Copilot Settings (Zero Citizen Radar / Avatar Clutter)
-  if (isOfficial) {
+  // Dedicated Government Official View: Agency & Copilot Settings (only when in official_settings mode)
+  if (showOfficialSettings) {
     const handleOfficialSave = (e: React.FormEvent) => {
       e.preventDefault();
       onSaveProfile(draft);
@@ -830,6 +941,16 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
     );
   }
 
+  const activeRoleLabel =
+    activeRole === 'citizen'
+      ? shell.roleCitizenTitle
+      : activeRole === 'official'
+      ? shell.roleOfficialTitle
+      : shell.roleResearcherTitle;
+
+  const totalSavedItems =
+    savedReports.length + bookmarkedTickets.length + filterPresets.length;
+
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-10 sm:pt-12 pb-14 space-y-8">
       {/* Success Toast Notification */}
@@ -852,13 +973,11 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
         </div>
       )}
 
-      {/* Clean Focused Header (No Badges Counter, Generous Top Padding) */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+      {/* Clean Focused Header + Compact Profile Tabs (including small Sign out tab) */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#059669] dark:text-[#10B981]">
-            {isAr
-              ? `حي الإقامة: ${activeBoroughMeta.nameAr}`
-              : `Home Neighborhood · ${activeBoroughMeta.name}`}
+          <p className="text-xs font-semibold text-[#059669] dark:text-[#10B981]">
+            {activeRoleLabel} · {isAr ? activeBoroughMeta.nameAr : activeBoroughMeta.name}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
             {t.profileEditorTitle}
@@ -867,9 +986,352 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
             {t.profileEditorSubtitle}
           </p>
         </div>
+
+        {/* Compact Segmented Tab Strip Inside Profile (Details | Saved Activity | Small Sign Out Tab) */}
+        <div
+          role="tablist"
+          aria-label={shell.profileModalTitle}
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0F1624] border border-slate-200 dark:border-slate-800 self-start md:self-auto shrink-0"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeProfileTab === 'details'}
+            onClick={() => setActiveProfileTab('details')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeProfileTab === 'details'
+                ? 'bg-white dark:bg-[#172136] text-[#0F172A] dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
+            }`}
+          >
+            <User className="w-3.5 h-3.5" />
+            <span>{shell.tabProfileDetails}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeProfileTab === 'activity'}
+            onClick={() => setActiveProfileTab('activity')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeProfileTab === 'activity'
+                ? 'bg-white dark:bg-[#172136] text-[#0F172A] dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white'
+            }`}
+          >
+            <Bookmark className="w-3.5 h-3.5" />
+            <span>{shell.tabSavedActivity}</span>
+            {firebaseUser && totalSavedItems > 0 && (
+              <span className="font-mono-tabular text-[11px] text-[#059669] dark:text-[#10B981]">
+                ({totalSavedItems})
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeProfileTab === 'signout'}
+            onClick={() => setActiveProfileTab('signout')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeProfileTab === 'signout'
+                ? 'bg-white dark:bg-[#172136] text-rose-600 dark:text-rose-400 shadow-xs'
+                : 'text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400'
+            }`}
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{shell.tabSignOut}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Centered 2-Column Profile & Safety Radar Form */}
+      {/* ================= TAB 2: SAVED ACTIVITY ================= */}
+      {activeProfileTab === 'activity' && (
+        <div className="space-y-6">
+          {!firebaseUser ? (
+            <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
+                  {shell.activityGuestBannerTitle}
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl leading-relaxed">
+                  {shell.activityGuestBannerBody}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => void handleEmailSignIn()}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#06130E] text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                {authBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LogIn className="w-4 h-4" />
+                )}
+                <span>{shell.emailSignInBtn}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              {/* Saved Citizen Reports */}
+              <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-[#059669] dark:text-[#10B981] shrink-0" />
+                    <h2 className="text-sm font-bold text-[#0F172A] dark:text-white truncate">
+                      {shell.activityReportsTitle}
+                    </h2>
+                  </div>
+                  <span className="text-xs font-mono-tabular text-slate-500">
+                    {savedReports.length}
+                  </span>
+                </div>
+                {savedReports.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {shell.activityReportsEmpty}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {savedReports.map((rep) => {
+                      const liveMatch = tickets.find((tk) => tk.id === rep.ticketId);
+                      const statusLabel = liveMatch?.status ?? rep.status;
+                      return (
+                        <div
+                          key={rep.id}
+                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B1221] flex items-start justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
+                              {rep.title}
+                            </div>
+                            <div className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 mt-0.5">
+                              {rep.ticketId} · {statusLabel}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void deleteSavedReport(rep.id)}
+                            aria-label={authStrings.myReportsDeleteBtn}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Bookmarked Tickets */}
+              <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Bookmark className="w-4 h-4 text-amber-500 shrink-0" />
+                    <h2 className="text-sm font-bold text-[#0F172A] dark:text-white truncate">
+                      {shell.activityBookmarksTitle}
+                    </h2>
+                  </div>
+                  <span className="text-xs font-mono-tabular text-slate-500">
+                    {bookmarkedTickets.length}
+                  </span>
+                </div>
+                {bookmarkedTickets.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {shell.activityBookmarksEmpty}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {bookmarkedTickets.map((bm) => (
+                      <div
+                        key={bm.id}
+                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B1221] flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
+                            {bm.title}
+                          </div>
+                          <div className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 mt-0.5">
+                            {bm.priorityLevel} · {bm.agency}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void toggleTicketBookmark({
+                              ticketId: bm.ticketId,
+                              title: bm.title,
+                              borough: bm.borough,
+                              address: bm.address,
+                              priorityLevel: bm.priorityLevel,
+                              priorityScore: bm.priorityScore,
+                              agency: bm.agency,
+                              status: bm.status,
+                              savedRole: bm.savedRole,
+                            })
+                          }
+                          aria-label={authStrings.removeBookmarkAria}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Saved Filter Presets */}
+              <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Filter className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" />
+                    <h2 className="text-sm font-bold text-[#0F172A] dark:text-white truncate">
+                      {shell.activityPresetsTitle}
+                    </h2>
+                  </div>
+                  <span className="text-xs font-mono-tabular text-slate-500">
+                    {filterPresets.length}
+                  </span>
+                </div>
+                {filterPresets.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {shell.activityPresetsEmpty}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {filterPresets.map((preset) => (
+                      <div
+                        key={preset.id}
+                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B1221] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
+                            {preset.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            {preset.scope === 'official_dispatch'
+                              ? shell.presetScopeOfficial
+                              : shell.presetScopeResearcher}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigate(
+                                preset.scope === 'official_dispatch'
+                                  ? 'official_dispatch'
+                                  : 'researcher_trends'
+                              )
+                            }
+                            aria-label={shell.goToSectionBtn}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteFilterPreset(preset.id)}
+                            aria-label={authStrings.deletePresetAria}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================= TAB 3: SMALL SIGN OUT / SESSION TAB ================= */}
+      {activeProfileTab === 'signout' && (
+        <div className="max-w-xl p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] shadow-sm space-y-5">
+          <div className="flex items-center gap-3.5">
+            {firebaseUser?.photoURL ? (
+              <img
+                src={firebaseUser.photoURL}
+                alt={draft.fullName}
+                referrerPolicy="no-referrer"
+                className="w-12 h-12 rounded-full object-cover border border-slate-300 dark:border-slate-700 shrink-0"
+              />
+            ) : (
+              <CitizenAvatar
+                avatar={draft.avatar}
+                avatarDataUrl={draft.avatarDataUrl}
+                avatarPresetId={draft.avatarPresetId}
+                fullName={draft.fullName}
+                size="md"
+              />
+            )}
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-[#0F172A] dark:text-white truncate">
+                {firebaseUser ? shell.signOutTabTitle : shell.guestSessionTitle}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                {firebaseUser
+                  ? `${shell.signedInAsLabel}: ${firebaseUser.email || draft.email}`
+                  : draft.email || shell.guestExplorerSubtitle}
+              </p>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            {firebaseUser ? shell.signOutTabDesc : shell.guestSessionDesc}
+          </p>
+
+          {authError && (
+            <p className="text-xs text-rose-600 dark:text-rose-400">
+              {authError === 'popup_blocked'
+                ? authStrings.authPopupBlocked
+                : authStrings.authGenericError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+            {firebaseUser ? (
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => void signOutUser()}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-rose-300 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-xs font-semibold text-rose-700 dark:text-rose-300 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {authBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LogOut className="w-4 h-4" />
+                )}
+                <span>{authStrings.signOutBtn}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => void handleEmailSignIn()}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#06130E] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {authBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LogIn className="w-4 h-4" />
+                )}
+                <span>
+                  {authBusy ? authStrings.signingInBtn : shell.emailSignInBtn}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================= TAB 1: RESTORED PROFILE DETAILS & EMAIL SIGN-IN ================= */}
+      {activeProfileTab === 'details' && (
       <form onSubmit={handleSave} className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: 3D Animal Avatars & Personal Information */}
@@ -1009,31 +1471,99 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    {t.profileEmail}
+              {/* Email Sign-In & Save Email Card */}
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B1221] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="profile-email-input"
+                    className="text-xs font-semibold text-[#0F172A] dark:text-white flex items-center gap-1.5"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-[#059669] dark:text-[#10B981]" />
+                    <span>{t.profileEmail}</span>
                   </label>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {firebaseUser ? authStrings.cloudSyncedBadge : authStrings.guestDemoBadge}
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
+                    id="profile-email-input"
                     type="email"
                     value={draft.email}
-                    onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                    onChange={(e) => {
+                      setEmailError(null);
+                      setDraft({ ...draft, email: e.target.value });
+                    }}
                     placeholder="resident@nyc.example.com"
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[#0F172A] dark:text-white"
+                    className="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D16] text-[#0F172A] dark:text-white"
                   />
+                  <button
+                    type="button"
+                    onClick={handleSaveEmailOnly}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-[#0F172A] dark:text-white transition-colors cursor-pointer shrink-0"
+                  >
+                    <Save className="w-3.5 h-3.5 text-[#059669] dark:text-[#10B981]" />
+                    <span>{shell.saveEmailBtn}</span>
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    {t.profilePhone}
-                  </label>
-                  <input
-                    type="tel"
-                    value={draft.phone ?? ''}
-                    onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
-                    placeholder="(212) 555-0194"
-                    className="w-full px-3 py-2 text-xs font-mono-tabular rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[#0F172A] dark:text-white"
-                  />
-                </div>
+
+                {emailError && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                    {emailError}
+                  </p>
+                )}
+
+                {!firebaseUser ? (
+                  <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-t border-slate-200/80 dark:border-slate-800">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                      {shell.emailSignInSubtitle}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => void handleEmailSignIn()}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#06130E] text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                      {authBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <LogIn className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {authBusy ? authStrings.signingInBtn : shell.emailSignInBtn}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="pt-1 flex items-center justify-between gap-2 border-t border-slate-200/80 dark:border-slate-800 text-[11px] text-[#059669] dark:text-[#10B981]">
+                    <span className="truncate">
+                      {shell.signedInAsLabel}: {firebaseUser.email || draft.email}
+                    </span>
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  </div>
+                )}
+
+                {authError && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                    {authError === 'popup_blocked'
+                      ? authStrings.authPopupBlocked
+                      : authStrings.authGenericError}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  {t.profilePhone}
+                </label>
+                <input
+                  type="tel"
+                  value={draft.phone ?? ''}
+                  onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                  placeholder="(212) 555-0194"
+                  className="w-full px-3 py-2 text-xs font-mono-tabular rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[#0F172A] dark:text-white"
+                />
               </div>
 
               {!isCitizen && (
@@ -1103,7 +1633,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
                     radarLocationStatus === 'gps_active'
-                      ? 'bg-[#10B981] animate-pulse'
+                      ? 'bg-[#10B981]'
                       : radarLocationStatus === 'saved_home'
                       ? 'bg-[#38BDF8]'
                       : 'bg-slate-400'
@@ -1296,129 +1826,8 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
             </div>
           </div>
         </div>
-
-        {/* Copilot Engine & Optional n8n Webhook Configuration — STRICTLY Government Official Only */}
-        {isOfficial && (
-          <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] shadow-sm space-y-4">
-            <div className="flex items-center gap-2">
-              <Webhook className="w-4 h-4 text-slate-500" />
-              <h2 className="text-base font-semibold text-[#0F172A] dark:text-white">
-                Copilot Engine & Optional n8n Webhook
-              </h2>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                Active Floating Drawer Engine
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setDraft({ ...draft, copilotMode: 'gemini' })}
-                  className={`p-3 rounded-lg border text-start transition-colors cursor-pointer ${
-                    draft.copilotMode === 'gemini'
-                      ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/35'
-                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60'
-                  }`}
-                >
-                  <div className="text-xs font-semibold text-[#0F172A] dark:text-white">
-                    Gemini 4 Hydrogen (Default)
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Bilingual EN/AR · {metrics.totalRequests.toLocaleString()} 311 corpus + Google Maps Grounding
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDraft({ ...draft, copilotMode: 'n8n' })}
-                  className={`p-3 rounded-lg border text-start transition-colors cursor-pointer ${
-                    draft.copilotMode === 'n8n'
-                      ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/35'
-                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60'
-                  }`}
-                >
-                  <div className="text-xs font-semibold text-[#0F172A] dark:text-white">
-                    Custom n8n Webhook
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Route drawer POST queries to your external n8n workflow
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Optional n8n Webhook URL (POST)
-                </label>
-                <input
-                  type="url"
-                  value={draft.n8nWebhookUrl}
-                  onChange={(e) =>
-                    setDraft({ ...draft, n8nWebhookUrl: e.target.value })
-                  }
-                  placeholder="https://your-n8n-host.app/webhook/city-pulse-copilot"
-                  className="w-full px-3 py-2 text-xs font-mono-tabular rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Optional Shared Header Token (X-CityPulse-Token)
-                </label>
-                <input
-                  type="text"
-                  value={draft.n8nApiHeader}
-                  onChange={(e) =>
-                    setDraft({ ...draft, n8nApiHeader: e.target.value })
-                  }
-                  placeholder="Optional custom header value"
-                  className="w-full px-3 py-2 text-xs font-mono-tabular rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white"
-                />
-              </div>
-            </div>
-
-            {webhookStatus && (
-              <div
-                className={`p-3 rounded-lg border text-xs flex items-start gap-2 ${
-                  webhookStatus.ok
-                    ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200'
-                    : 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/35 text-amber-900 dark:text-amber-200'
-                }`}
-              >
-                {webhookStatus.ok ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-                )}
-                <span>{webhookStatus.message}</span>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="submit"
-                style={{ backgroundColor: 'var(--cp-accent)' }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-95 cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{t.profileSaveOfficialBtn}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleTestWebhook()}
-                disabled={testingWebhook}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{testingWebhook ? 'Testing...' : 'Test n8n Webhook'}</span>
-              </button>
-            </div>
-          </div>
-        )}
       </form>
+      )}
     </div>
   );
 };

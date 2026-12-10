@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   MessageSquare,
   Send,
@@ -10,6 +10,12 @@ import {
   ExternalLink,
   AlertCircle,
   Loader2,
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
+  Square,
+  AudioLines,
 } from 'lucide-react';
 import {
   AppRole,
@@ -23,7 +29,12 @@ import {
 } from '../types';
 import { BOROUGH_DATA } from '../data/nycData';
 import { useCityData } from '../context/CityDataContext';
-import { getUiStrings, isRtlLanguage, TRANSLATIONS } from '../i18n';
+import {
+  getUiStrings,
+  getWorkspaceShellStrings,
+  isRtlLanguage,
+  TRANSLATIONS,
+} from '../i18n';
 import { ChatMarkdown } from './ChatMarkdown';
 
 interface FloatingCopilotDrawerProps {
@@ -38,7 +49,10 @@ interface FloatingCopilotDrawerProps {
 
 interface ExtendedChatMessage extends ChatMessage {
   notice?: string;
+  isVoiceTranscript?: boolean;
 }
+
+type VoiceStatus = 'idle' | 'connecting' | 'listening' | 'thinking' | 'speaking';
 
 const CITY_PULSE_ANALYTICS_KNOWLEDGE_BASE = `CITY PULSE MUNICIPAL ANALYTICS KNOWLEDGE BASE (3,598,826 VERIFIED NYC 311 RECORDS / 3.60M · 4 SECTORS):
 - Corpus Scope: 3,598,826 Verified Records (3.599M / 3.60M) from NYC 311 structured across 4 municipal sectors:
@@ -76,6 +90,60 @@ function createWelcomeMessage(
   };
 }
 
+/** Downsample Float32 mono audio from actual AudioContext rate to 16kHz Int16 LE PCM base64 */
+function encodeFloat32To16kPcmBase64(
+  input: Float32Array,
+  inputSampleRate: number
+): string {
+  const targetRate = 16000;
+  let samples: Float32Array;
+  if (inputSampleRate === targetRate) {
+    samples = input;
+  } else {
+    const ratio = inputSampleRate / targetRate;
+    const outLength = Math.max(1, Math.floor(input.length / ratio));
+    samples = new Float32Array(outLength);
+    for (let i = 0; i < outLength; i++) {
+      const idx = i * ratio;
+      const i0 = Math.floor(idx);
+      const i1 = Math.min(i0 + 1, input.length - 1);
+      const frac = idx - i0;
+      samples[i] = input[i0] * (1 - frac) + input[i1] * frac;
+    }
+  }
+
+  const pcm = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    pcm[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+  }
+
+  const bytes = new Uint8Array(pcm.buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/** Decode 24kHz Int16 LE PCM base64 audio into Float32 samples for AudioBuffer playback */
+function decode24kPcmBase64ToFloat32(base64: string): Float32Array<ArrayBuffer> {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const view = new DataView(bytes.buffer);
+  const sampleCount = Math.floor(bytes.byteLength / 2);
+  const floats = new Float32Array(new ArrayBuffer(sampleCount * 4));
+  for (let i = 0; i < sampleCount; i++) {
+    floats[i] = view.getInt16(i * 2, true) / 32768;
+  }
+  return floats;
+}
+
 export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
   language,
   activeRole,
@@ -87,7 +155,9 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
 }) => {
   const t = TRANSLATIONS[language];
   const ui = getUiStrings(language);
+  const shell = getWorkspaceShellStrings(language);
   const { metrics, buildLiveAiSnapshot } = useCityData();
+
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -100,7 +170,107 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
     ),
   ]);
 
+  // Gemini Live Voice state
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>('idle');
+  const [micMuted, setMicMuted] = useState(false);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Refs for WebSocket & WebAudio (avoids stale closures inside onaudioprocess/onmessage)
+  const wsRef = useRef<WebSocket | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const inputAudioCtxRef = useRef<AudioContext | null>(null);
+  const outputAudioCtxRef = useRef<AudioContext | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const nextStartTimeRef = useRef<number>(0);
+  const micMutedRef = useRef<boolean>(false);
+  const speakerMutedRef = useRef<boolean>(false);
+  const voiceStatusRef = useRef<VoiceStatus>('idle');
+  const liveUserMsgIdRef = useRef<string | null>(null);
+  const liveAssistantMsgIdRef = useRef<string | null>(null);
+
+  const updateVoiceStatus = useCallback((next: VoiceStatus) => {
+    voiceStatusRef.current = next;
+    setVoiceStatus(next);
+  }, []);
+
+  const clearScheduledAudio = useCallback(() => {
+    for (const src of activeSourcesRef.current) {
+      try {
+        src.stop();
+      } catch {
+        // already stopped
+      }
+    }
+    activeSourcesRef.current.clear();
+    if (outputAudioCtxRef.current) {
+      nextStartTimeRef.current = outputAudioCtxRef.current.currentTime;
+    } else {
+      nextStartTimeRef.current = 0;
+    }
+  }, []);
+
+  const stopVoiceSession = useCallback(() => {
+    clearScheduledAudio();
+
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      processorRef.current = null;
+    }
+
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      micStreamRef.current = null;
+    }
+
+    if (inputAudioCtxRef.current) {
+      void inputAudioCtxRef.current.close().catch(() => undefined);
+      inputAudioCtxRef.current = null;
+    }
+
+    if (outputAudioCtxRef.current) {
+      void outputAudioCtxRef.current.close().catch(() => undefined);
+      outputAudioCtxRef.current = null;
+    }
+
+    if (wsRef.current) {
+      try {
+        if (wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: 'stop' }));
+        }
+        wsRef.current.close();
+      } catch {
+        // ignore
+      }
+      wsRef.current = null;
+    }
+
+    liveUserMsgIdRef.current = null;
+    liveAssistantMsgIdRef.current = null;
+    micMutedRef.current = false;
+    setMicMuted(false);
+    updateVoiceStatus('idle');
+  }, [clearScheduledAudio, updateVoiceStatus]);
+
+  // Clean up voice session on unmount or when closing drawer
+  useEffect(() => {
+    return () => {
+      stopVoiceSession();
+    };
+  }, [stopVoiceSession]);
+
+  useEffect(() => {
+    if (!open && voiceStatusRef.current !== 'idle') {
+      stopVoiceSession();
+    }
+  }, [open, stopVoiceSession]);
 
   // Keep welcome message language and live SLA totals in sync
   useEffect(() => {
@@ -121,11 +291,326 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, open, sending]);
+  }, [messages, open, sending, voiceStatus]);
 
   const usingWebhook =
     userProfile.copilotMode === 'n8n' &&
     /^https?:\/\//i.test(userProfile.n8nWebhookUrl.trim());
+
+  const buildContextStrings = useCallback(() => {
+    const homeBorough =
+      BOROUGH_DATA.find((b) => b.id === userProfile.borough) ?? BOROUGH_DATA[2];
+    const earnedBadges = badges.filter((b) => b.earned);
+    const criticalCount = tickets.filter((tk) => tk.severity === 'Critical').length;
+    const contextSummary = `Active Role: ${activeRole}; Active Page: ${activePage}; User Home Borough: ${homeBorough.name} (${homeBorough.centerLat}, ${homeBorough.centerLng}); Live Tracked 311 Tickets: ${tickets.length} (${criticalCount} Critical); Earned 3D Safety Badges: ${earnedBadges.length}/${badges.length}.`;
+    const liveDataContext = `${CITY_PULSE_ANALYTICS_KNOWLEDGE_BASE}\n\n${buildLiveAiSnapshot()}`;
+    return { homeBorough, earnedBadges, contextSummary, liveDataContext };
+  }, [activePage, activeRole, badges, buildLiveAiSnapshot, tickets, userProfile.borough]);
+
+  const play24kAudioChunk = useCallback(
+    (base64Pcm: string) => {
+      if (speakerMutedRef.current) return;
+      const ctx = outputAudioCtxRef.current;
+      if (!ctx) return;
+
+      try {
+        if (ctx.state === 'suspended') {
+          void ctx.resume();
+        }
+        const floatSamples = decode24kPcmBase64ToFloat32(base64Pcm);
+        if (floatSamples.length === 0) return;
+
+        const audioBuffer = ctx.createBuffer(1, floatSamples.length, 24000);
+        audioBuffer.copyToChannel(floatSamples, 0);
+
+        const source = ctx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(ctx.destination);
+
+        const startAt = Math.max(ctx.currentTime + 0.01, nextStartTimeRef.current);
+        nextStartTimeRef.current = startAt + audioBuffer.duration;
+
+        activeSourcesRef.current.add(source);
+        updateVoiceStatus('speaking');
+
+        source.onended = () => {
+          activeSourcesRef.current.delete(source);
+          if (
+            activeSourcesRef.current.size === 0 &&
+            voiceStatusRef.current === 'speaking'
+          ) {
+            updateVoiceStatus('listening');
+          }
+        };
+
+        source.start(startAt);
+      } catch {
+        // ignore audio decode edge cases
+      }
+    },
+    [updateVoiceStatus]
+  );
+
+  const appendLiveTranscript = useCallback(
+    (sender: 'user' | 'assistant', delta: string) => {
+      const cleaned = delta;
+      if (!cleaned) return;
+      const nowLabel = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      if (sender === 'user') {
+        liveAssistantMsgIdRef.current = null;
+        if (!liveUserMsgIdRef.current) {
+          const id = `voice-u-${Date.now()}`;
+          liveUserMsgIdRef.current = id;
+          setMessages((prev) => [
+            ...prev,
+            {
+              id,
+              sender: 'user',
+              text: cleaned.trimStart(),
+              timestamp: nowLabel,
+              source: 'gemini-4-hydrogen',
+              isVoiceTranscript: true,
+            },
+          ]);
+        } else {
+          const targetId = liveUserMsgIdRef.current;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === targetId ? { ...m, text: `${m.text}${cleaned}` } : m
+            )
+          );
+        }
+      } else {
+        liveUserMsgIdRef.current = null;
+        if (!liveAssistantMsgIdRef.current) {
+          const id = `voice-a-${Date.now()}`;
+          liveAssistantMsgIdRef.current = id;
+          setMessages((prev) => [
+            ...prev,
+            {
+              id,
+              sender: 'assistant',
+              text: cleaned.trimStart(),
+              timestamp: nowLabel,
+              source: 'gemini-4-hydrogen',
+              isVoiceTranscript: true,
+            },
+          ]);
+        } else {
+          const targetId = liveAssistantMsgIdRef.current;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === targetId ? { ...m, text: `${m.text}${cleaned}` } : m
+            )
+          );
+        }
+      }
+    },
+    []
+  );
+
+  const startVoiceSession = useCallback(async () => {
+    if (voiceStatusRef.current !== 'idle') {
+      stopVoiceSession();
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setVoiceError(shell.voiceUnsupportedError);
+      return;
+    }
+
+    setVoiceError(null);
+    updateVoiceStatus('connecting');
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      micStreamRef.current = stream;
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+
+      const inputCtx = new AudioCtx({ sampleRate: 16000 });
+      const outputCtx = new AudioCtx({ sampleRate: 24000 });
+      inputAudioCtxRef.current = inputCtx;
+      outputAudioCtxRef.current = outputCtx;
+      nextStartTimeRef.current = outputCtx.currentTime;
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/api/gemini/live`;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      const { contextSummary, liveDataContext } = buildContextStrings();
+
+      ws.onopen = () => {
+        ws.send(
+          JSON.stringify({
+            type: 'init',
+            language,
+            activeRole,
+            contextSummary,
+            liveDataContext,
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        let data: {
+          type?: string;
+          data?: string;
+          text?: string;
+          message?: string;
+        };
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+
+        if (data.type === 'ready') {
+          updateVoiceStatus('listening');
+
+          // Start streaming 16kHz PCM audio from microphone
+          const source = inputCtx.createMediaStreamSource(stream);
+          const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+          processorRef.current = processor;
+
+          // Route through silent gain so browser runs processor without audio echo
+          const silentGain = inputCtx.createGain();
+          silentGain.gain.value = 0;
+
+          source.connect(processor);
+          processor.connect(silentGain);
+          silentGain.connect(inputCtx.destination);
+
+          processor.onaudioprocess = (ev) => {
+            if (
+              micMutedRef.current ||
+              !wsRef.current ||
+              wsRef.current.readyState !== WebSocket.OPEN
+            ) {
+              return;
+            }
+            const channelData = ev.inputBuffer.getChannelData(0);
+            const base64Pcm = encodeFloat32To16kPcmBase64(
+              channelData,
+              inputCtx.sampleRate
+            );
+            wsRef.current.send(
+              JSON.stringify({ type: 'audio', data: base64Pcm })
+            );
+          };
+          return;
+        }
+
+        if (data.type === 'input_transcript' && data.text) {
+          appendLiveTranscript('user', data.text);
+          if (voiceStatusRef.current === 'listening') {
+            updateVoiceStatus('thinking');
+          }
+          return;
+        }
+
+        if (data.type === 'output_transcript' && data.text) {
+          appendLiveTranscript('assistant', data.text);
+          return;
+        }
+
+        if (data.type === 'audio' && data.data) {
+          play24kAudioChunk(data.data);
+          return;
+        }
+
+        if (data.type === 'interrupted') {
+          clearScheduledAudio();
+          liveAssistantMsgIdRef.current = null;
+          updateVoiceStatus('listening');
+          return;
+        }
+
+        if (data.type === 'turn_complete') {
+          liveUserMsgIdRef.current = null;
+          liveAssistantMsgIdRef.current = null;
+          if (activeSourcesRef.current.size === 0) {
+            updateVoiceStatus('listening');
+          }
+          return;
+        }
+
+        if (data.type === 'error') {
+          setVoiceError(data.message || shell.voiceConnectionError);
+          stopVoiceSession();
+          return;
+        }
+
+        if (data.type === 'closed') {
+          stopVoiceSession();
+        }
+      };
+
+      ws.onerror = () => {
+        setVoiceError(shell.voiceConnectionError);
+        stopVoiceSession();
+      };
+
+      ws.onclose = () => {
+        if (voiceStatusRef.current !== 'idle') {
+          stopVoiceSession();
+        }
+      };
+    } catch (err: unknown) {
+      const isDenied =
+        err instanceof DOMException &&
+        (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+      setVoiceError(
+        isDenied ? shell.voiceMicDeniedError : shell.voiceConnectionError
+      );
+      stopVoiceSession();
+    }
+  }, [
+    activeRole,
+    appendLiveTranscript,
+    buildContextStrings,
+    clearScheduledAudio,
+    language,
+    play24kAudioChunk,
+    shell.voiceConnectionError,
+    shell.voiceMicDeniedError,
+    shell.voiceUnsupportedError,
+    stopVoiceSession,
+    updateVoiceStatus,
+  ]);
+
+  const handleToggleMicMute = () => {
+    const next = !micMuted;
+    micMutedRef.current = next;
+    setMicMuted(next);
+  };
+
+  const handleToggleSpeakerMute = () => {
+    const next = !speakerMuted;
+    speakerMutedRef.current = next;
+    setSpeakerMuted(next);
+    if (next) {
+      clearScheduledAudio();
+      if (voiceStatusRef.current === 'speaking') {
+        updateVoiceStatus('listening');
+      }
+    }
+  };
 
   const handleSend = async (customText?: string) => {
     const text = (customText ?? input).trim();
@@ -152,12 +637,8 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
     if (!customText) setInput('');
     setSending(true);
 
-    const homeBorough =
-      BOROUGH_DATA.find((b) => b.id === userProfile.borough) ?? BOROUGH_DATA[2];
-    const earnedBadges = badges.filter((b) => b.earned);
-    const criticalCount = tickets.filter((tk) => tk.severity === 'Critical').length;
-
-    const contextSummary = `Active Page: ${activePage}; User Home Borough: ${homeBorough.name} (${homeBorough.centerLat}, ${homeBorough.centerLng}); Live Tracked 311 Tickets: ${tickets.length} (${criticalCount} Critical); Earned 3D Safety Badges: ${earnedBadges.length}/${badges.length}.`;
+    const { homeBorough, earnedBadges, contextSummary, liveDataContext } =
+      buildContextStrings();
 
     try {
       if (usingWebhook) {
@@ -218,7 +699,6 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
           },
         ]);
       } else {
-        const liveDataContext = `${CITY_PULSE_ANALYTICS_KNOWLEDGE_BASE}\n\n${buildLiveAiSnapshot()}`;
         const res = await fetch('/api/gemini/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -300,6 +780,18 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
   };
 
   const isRtl = isRtlLanguage(language);
+  const voiceActive = voiceStatus !== 'idle';
+
+  const voiceStatusLabel =
+    voiceStatus === 'connecting'
+      ? shell.voiceConnecting
+      : voiceStatus === 'thinking'
+      ? shell.voiceThinking
+      : voiceStatus === 'speaking'
+      ? shell.voiceSpeaking
+      : micMuted
+      ? shell.voiceMuted
+      : shell.voiceListening;
 
   return (
     <>
@@ -318,17 +810,18 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
         )}
       </div>
 
-      {/* Chat Drawer */}
+      {/* Chat & Voice Drawer */}
       {open && (
         <aside
           dir={isRtl ? 'rtl' : 'ltr'}
           aria-label={ui.copilotTitle}
-          className="fixed bottom-5 end-5 z-50 w-[min(430px,calc(100vw-2rem))] h-[570px] flex flex-col rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+          className="fixed bottom-5 end-5 z-50 w-[min(440px,calc(100vw-2rem))] h-[600px] max-h-[calc(100vh-3rem)] flex flex-col rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
         >
-          <div className="px-4 py-3 bg-[#0F172A] text-white flex items-center justify-between gap-3">
+          {/* Header */}
+          <div className="px-4 py-3 bg-[#0F172A] text-white flex items-center justify-between gap-3 shrink-0">
             <div className="min-w-0">
               <div className="text-sm font-semibold truncate flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span>{t.askCopilot || ui.copilotTitle}</span>
               </div>
               <div className="text-[11px] text-slate-300 truncate">
@@ -336,10 +829,34 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
+              {!usingWebhook && (
+                <button
+                  type="button"
+                  onClick={() => void startVoiceSession()}
+                  title={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+                  aria-label={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    voiceActive
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700'
+                  }`}
+                >
+                  {voiceActive ? (
+                    <Square className="w-3 h-3 fill-current shrink-0" />
+                  ) : (
+                    <AudioLines className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+                  </span>
+                </button>
+              )}
+
               {activeRole !== 'researcher' && (
                 <button
                   type="button"
                   onClick={() => {
+                    stopVoiceSession();
                     setOpen(false);
                     onNavigate(
                       activeRole === 'official' ? 'official_settings' : 'account'
@@ -357,15 +874,16 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               )}
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setVoiceError(null);
                   setMessages([
                     createWelcomeMessage(
                       language,
                       metrics.resolutionRatePct,
                       metrics.avgWaitTimeHrs
                     ),
-                  ])
-                }
+                  ]);
+                }}
                 title={ui.copilotReset}
                 className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
               >
@@ -373,7 +891,10 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  stopVoiceSession();
+                  setOpen(false);
+                }}
                 aria-label={ui.copilotClose}
                 className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
               >
@@ -384,16 +905,16 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
 
           {/* Grounding Toggle */}
           {!usingWebhook && (
-            <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+            <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 shrink-0">
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-blue-600 dark:text-blue-400" />
-                  <span>{ui.copilotMapsGrounding}</span>
+                <span className="text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5 truncate">
+                  <MapPin className="w-3 h-3 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span className="truncate">{ui.copilotMapsGrounding}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setUseMapsGrounding((v) => !v)}
-                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer border ${
+                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer border shrink-0 ${
                     useMapsGrounding
                       ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
                       : 'bg-white dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-slate-700'
@@ -405,7 +926,113 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
             </div>
           )}
 
-          {/* Message Feed */}
+          {/* Live Voice Session Control Bar (Listening / Thinking / Speaking + Mute/Stop) */}
+          {voiceActive && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="px-3.5 py-2.5 border-b border-emerald-500/30 bg-emerald-50/80 dark:bg-emerald-950/35 shrink-0 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {voiceStatus === 'connecting' || voiceStatus === 'thinking' ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#059669] dark:text-[#10B981] shrink-0" />
+                  ) : voiceStatus === 'speaking' ? (
+                    <AudioLines className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" />
+                  ) : micMuted ? (
+                    <MicOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  ) : (
+                    <Mic className="w-4 h-4 text-[#059669] dark:text-[#10B981] shrink-0" />
+                  )}
+                  <span className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
+                    {voiceStatusLabel}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleMicMute}
+                    aria-label={
+                      micMuted ? shell.voiceUnmuteMicAria : shell.voiceMuteMicAria
+                    }
+                    title={
+                      micMuted ? shell.voiceUnmuteMicAria : shell.voiceMuteMicAria
+                    }
+                    className={`p-1.5 rounded-md border text-xs transition-colors cursor-pointer ${
+                      micMuted
+                        ? 'border-amber-400 bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {micMuted ? (
+                      <MicOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Mic className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleSpeakerMute}
+                    aria-label={
+                      speakerMuted
+                        ? shell.voiceUnmuteSpeakerAria
+                        : shell.voiceMuteSpeakerAria
+                    }
+                    title={
+                      speakerMuted
+                        ? shell.voiceUnmuteSpeakerAria
+                        : shell.voiceMuteSpeakerAria
+                    }
+                    className={`p-1.5 rounded-md border text-xs transition-colors cursor-pointer ${
+                      speakerMuted
+                        ? 'border-amber-400 bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                        : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {speakerMuted ? (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={stopVoiceSession}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>{shell.voiceStopBtn}</span>
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                {shell.voiceBannerHint}
+              </p>
+            </div>
+          )}
+
+          {/* Voice Error Notice */}
+          {voiceError && (
+            <div className="px-3.5 py-2 border-b border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300 flex items-start justify-between gap-2 shrink-0">
+              <div className="flex items-start gap-1.5 min-w-0">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span className="leading-snug">{voiceError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVoiceError(null)}
+                aria-label={ui.close}
+                className="p-0.5 text-rose-500 hover:text-rose-800 dark:hover:text-rose-200 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Message Feed + Live Voice Transcript */}
           <div ref={scrollRef} className="flex-1 p-4 overflow-y-auto space-y-3">
             {messages.map((m) => (
               <div
@@ -468,7 +1095,9 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
 
                 <div className="mt-1 text-[10px] text-slate-400">
                   {m.timestamp} ·{' '}
-                  {m.source === 'n8n-webhook'
+                  {m.isVoiceTranscript
+                    ? shell.voiceTranscriptTag
+                    : m.source === 'n8n-webhook'
                     ? 'n8n Webhook'
                     : m.source === 'system-error'
                     ? ui.copilotErrorTag
@@ -498,7 +1127,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
           </div>
 
           {/* 3 Clickable Quick-Prompt Chips Above Chat Input */}
-          <div className="px-3 pt-2.5 pb-1.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/80">
+          <div className="px-3 pt-2.5 pb-1.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/80 shrink-0">
             <div className="flex flex-wrap gap-1.5">
               {ui.copilotQuickChips.map((chip) => (
                 <button
@@ -514,26 +1143,46 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
             </div>
           </div>
 
-          {/* Input Bar */}
+          {/* Input Bar + Microphone Toggle */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void handleSend();
             }}
-            className="px-3 pb-3 pt-2 bg-white dark:bg-slate-900 flex items-center gap-2"
+            className="px-3 pb-3 pt-2 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0"
           >
+            {!usingWebhook && (
+              <button
+                type="button"
+                onClick={() => void startVoiceSession()}
+                aria-label={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+                title={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+                className={`inline-flex items-center justify-center w-9 h-9 rounded-md border transition-colors cursor-pointer shrink-0 ${
+                  voiceActive
+                    ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-700'
+                    : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-emerald-500 hover:text-[#059669] dark:hover:text-[#10B981]'
+                }`}
+              >
+                {voiceActive ? (
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Mic className="w-4 h-4" />
+                )}
+              </button>
+            )}
+
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={ui.copilotInputPlaceholder}
-              className="flex-1 px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="flex-1 min-w-0 px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
             <button
               type="submit"
               disabled={sending || !input.trim()}
               style={{ backgroundColor: 'var(--cp-accent)' }}
-              className="px-3 py-2 rounded-md text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              className="px-3 py-2 rounded-md text-white text-xs font-semibold disabled:opacity-50 cursor-pointer shrink-0"
               aria-label={ui.copilotSendAria}
             >
               <Send className="w-4 h-4 rtl:-scale-x-100" />
