@@ -28,6 +28,7 @@ import {
 import { BoroughId, CivicTicket, Language, PageId } from '../types';
 import { BOROUGH_DATA, CATEGORY_META, haversineMeters } from '../data/nycData';
 import { useCityData } from '../context/CityDataContext';
+import { OFFICIAL_2026_CORE } from '../data/official2026Baseline';
 import { localizeSeverity, localizeStatus } from '../i18n';
 import { computeTicketSla, SlaHealthStatus } from '../utils/slaUtils';
 import {
@@ -385,8 +386,8 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
         <div>
           <p className="text-xs font-medium text-[#059669] dark:text-[#10B981]">
             {isAr
-              ? 'العمليات البلدية المباشرة · الفرز الميداني وتوجيه الوكالات'
-              : 'Municipal Operations Console · Real-Time Agency Triage & 200m Deduplication'}
+              ? `العمليات البلدية المباشرة · خط أساس ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} سجل (${OFFICIAL_2026_CORE.shortTotalCompact}) · إغلاق ${OFFICIAL_2026_CORE.resolutionRatePct}% · متوسط ${OFFICIAL_2026_CORE.avgResolutionHrs} ساعة · SLA ${OFFICIAL_2026_CORE.slaCompliancePct}%`
+              : `Municipal Operations Console · ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} Records (${OFFICIAL_2026_CORE.shortTotalCompact}) · ${OFFICIAL_2026_CORE.resolutionRatePct}% Closure · ${OFFICIAL_2026_CORE.avgResolutionHrs}h Avg · ${OFFICIAL_2026_CORE.slaCompliancePct}% SLA`}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
             {isAr ? 'إدارة البلاغات الحية والفرز الميداني' : 'Live Dispatch & Triage'}

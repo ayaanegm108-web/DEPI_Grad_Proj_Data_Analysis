@@ -40,20 +40,22 @@ interface ExtendedChatMessage extends ChatMessage {
   notice?: string;
 }
 
-const CITY_PULSE_ANALYTICS_KNOWLEDGE_BASE = `CITY PULSE MUNICIPAL ANALYTICS KNOWLEDGE BASE (928,384 VERIFIED NYC 311 RECORDS · 4 SECTORS):
-- Corpus Scope: 928,384 Verified Records from NYC 311 structured across 4 municipal sectors:
-  1) Roads & Traffic (334,218 records · 36.0% · DOT/NYPD Traffic · Illegal Parking, Blocked Driveway, Potholes, Signals · 5.4 hrs median triage / 148 hrs avg closure)
-  2) Housing & Buildings (250,664 records · 27.0% · HPD/DOB/FDNY · Heat/Hot Water, Boiler/Plumbing, Structural/Fire Safety · 4.8 hrs median triage / 196 hrs avg closure)
-  3) Public Health & Environment (213,528 records · 23.0% · DSNY/DOHMH/NYPD/DPR · Noise, Unsanitary Conditions, Illegal Dumping, Rodents · 6.2 hrs median triage / 164 hrs avg closure)
-  4) Water & Sewer (129,974 records · 14.0% · DEP/ConEd · Flooded Manholes, Catch Basins, Water Mains, Sewer Backups · 3.6 hrs median triage / 178 hrs avg closure)
-- Five-Borough Hotspots & Backlog (Total = 928,384 Verified Records):
-  * Brooklyn: 279,855 records (30.1%) · ~15,112 open backlog (HIGHEST BACKLOG) · 94.6% closure · 174.2 hrs avg wait · 91.6% SLA · Equity 92.8/100
-  * Queens: 232,522 records (25.0%) · ~13,254 open backlog (#2) · 94.3% closure · 181.5 hrs avg wait (LONGEST WAIT) · 89.8% SLA · Equity 91.5/100
-  * Manhattan: 187,066 records (20.2%) · ~8,231 open backlog · 95.6% closure · 149.8 hrs avg wait (FASTEST SLA) · 95.1% SLA · Equity 96.4/100
-  * The Bronx: 176,037 records (19.0%) · ~9,330 open backlog · 94.7% closure · 179.4 hrs avg wait · 88.4% SLA (LOWEST SLA) · Equity 89.7/100
-  * Staten Island: 52,904 records (5.7%) · ~2,349 open backlog · 95.4% closure · 161.2 hrs avg wait · 93.2% SLA · Equity 93.6/100
+const CITY_PULSE_ANALYTICS_KNOWLEDGE_BASE = `CITY PULSE MUNICIPAL ANALYTICS KNOWLEDGE BASE (3,598,826 VERIFIED NYC 311 RECORDS / 3.60M · 4 SECTORS):
+- Corpus Scope: 3,598,826 Verified Records (3.599M / 3.60M) from NYC 311 structured across 4 municipal sectors:
+  1) Roads & Traffic (45.2% · ~1.63M records · DOT/NYPD Traffic · Illegal Parking, Blocked Driveway, Potholes, Signals)
+  2) Housing & Buildings (32.8% · ~1.18M records · HPD/DOB/FDNY · Heat/Hot Water, Boiler/Plumbing, Structural/Fire Safety)
+  3) Public Health & Environment (13.7% · ~0.49M records · DSNY/DOHMH/NYPD/DPR · Noise, Unsanitary Conditions, Illegal Dumping, Rodents)
+  4) Water & Sewer (8.4% · ~0.30M records · DEP/ConEd · Flooded Manholes, Catch Basins, Water Mains, Sewer Backups)
+- Core 2026 Benchmarks: 93.86% closure rate (3,377,859 closed) · 6.1% open backlog (220,967 open) · 60.5% SLA compliance vs 85.0% target (-24.5% shortfall) · 140.27 hrs avg resolution · 7.32 hrs median resolution · ONLINE intake channel 1.80M (50%).
+- Top Agencies: NYPD 1.56M · HPD 0.75M · DSNY 0.48M · DOT 0.34M · DEP 0.30M.
+- Five-Borough Hotspots & Backlog (Total = 3,598,826 Verified Records):
+  * Brooklyn: 1,122,834 records (1.12M · 31.2%) · 66,247 open backlog (5.9%) · 94.10% closure · 137.8 hrs avg / 7.15 hrs median · 61.4% SLA · Equity 91.4/100
+  * Queens: 914,102 records (0.91M · 25.4%) · 58,045 open backlog (6.4%) · 93.65% closure · 145.9 hrs avg / 7.60 hrs median · 59.8% SLA · Equity 90.2/100
+  * The Bronx: 734,160 records (0.73M · 20.4%) · 54,328 open backlog (7.4%) · 92.60% closure · 162.4 hrs avg / 8.65 hrs median · 55.4% SLA (LOWEST SLA) · Equity 87.6/100
+  * Manhattan: 665,783 records (0.67M · 18.5%) · 35,286 open backlog (5.3%) · 94.70% closure · 118.6 hrs avg / 6.10 hrs median · 64.2% SLA · Equity 94.8/100
+  * Staten Island: 161,947 records (0.16M · 4.5%) · 7,061 open backlog (4.4%) · 95.64% closure · 114.4 hrs avg / 5.90 hrs median · 66.1% SLA · Equity 95.2/100
 - Peak Reporting Windows: Primary peak 9:00 AM–12:00 PM; secondary evening surge 6:00 PM–9:00 PM; quietest window 4:00 AM–5:00 AM (ideal for proactive crew pre-staging).
-- Municipal Cost Reduction & Proactive Maintenance: 200m Haversine duplicate ticket merger cuts redundant dispatches by 88.4% (saving ~18–24% in field dispatch/fuel/overtime costs); pre-winter HPD boiler sweeps in Bronx/Brooklyn, pre-storm DEP catch-basin clearing in Brooklyn/Queens, and What-If crew rebalancing cut critical emergency triage by 38% (4.1 hrs median).`;
+- Municipal Cost Reduction & Proactive Maintenance: 200m Haversine duplicate ticket merger cuts redundant dispatches by 88.4% (saving ~18–24% in field dispatch/fuel/overtime costs); pre-winter HPD boiler sweeps in Bronx/Brooklyn, pre-storm DEP catch-basin clearing in Brooklyn/Queens, and What-If crew rebalancing cut critical emergency triage by 38%.`;
 
 const QUICK_PROMPT_CHIPS: Array<{
   id: string;
@@ -67,18 +69,18 @@ const QUICK_PROMPT_CHIPS: Array<{
     labelEn: 'Which borough has the highest backlog?',
     labelAr: 'أي حي يسجل أعلى تراكم للبلاغات؟',
     queryEn:
-      'Which NYC borough has the highest backlog and open ticket load across our 928,384 Verified Records, and what proactive actions should municipal crews take?',
+      'Which NYC borough has the highest backlog and open ticket load across our 3,598,826 (3.60M) Verified Records, and what proactive actions should municipal crews take?',
     queryAr:
-      'أي حي في نيويورك يسجل أعلى تراكم للبلاغات المفتوحة ضمن 928,384 سجل موثق (أكثر من 900 ألف بلاغ)، وما التوصيات الوقائية المقترحة للفرق الميدانية؟',
+      'أي حي في نيويورك يسجل أعلى تراكم للبلاغات المفتوحة ضمن 3,598,826 سجل موثق (3.60M)، وما التوصيات الوقائية المقترحة للفرق الميدانية؟',
   },
   {
     id: 'sla-performance',
     labelEn: 'Summarize SLA performance',
     labelAr: 'لخّص أداء اتفاقيات مستوى الخدمة (SLA)',
     queryEn:
-      'Summarize SLA resolution performance across the 4 municipal sectors (Water & Sewer, Roads & Traffic, Housing & Buildings, Public Health & Environment), peak reporting hours, and borough turnaround gaps.',
+      'Summarize SLA resolution performance (60.5% actual vs 85.0% target) across the 4 municipal sectors (Roads & Traffic 45.2%, Housing & Buildings 32.8%, Public Health & Environment 13.7%, Water & Sewer 8.4%) and borough turnaround gaps.',
     queryAr:
-      'لخّص أداء اتفاقيات مستوى الخدمة (SLA) وأوقات الحل عبر القطاعات الأربعة (المياه والصرف، الطرق والمرور، الإسكان والمباني، الصحة العامة والبيئة) وساعات الذروة وفجوات الأحياء.',
+      'لخّص أداء اتفاقيات مستوى الخدمة (SLA 60.5% مقابل هدف 85.0%) وأوقات الحل عبر القطاعات الأربعة وساعات الذروة وفجوات الأحياء.',
   },
   {
     id: 'reduce-costs',
@@ -101,8 +103,8 @@ function createWelcomeMessage(
     sender: 'assistant',
     text:
       language === 'ar'
-        ? `مرحباً بك في **مساعد سيتي بالس الذكي (Ask City Pulse AI)**. أنا خبير التحليلات البلدية المعتمد على **928,384 سجل موثق — أكثر من 900 ألف بلاغ** من NYC 311 عبر 4 قطاعات رئيسية (المياه والصرف، الطرق والمرور، الإسكان والمباني، والصحة العامة والبيئة) — نسبة الإغلاق **${resolutionRatePct.toFixed(1)}%** ومتوسط الانتظار **${avgWaitTimeHrs.toFixed(2)} ساعة**. اختر أحد الأسئلة السريعة أدناه أو اكتب استفسارك بالعربية أو الإنجليزية.`
-        : `Welcome to **Ask City Pulse AI**. I am your municipal analytics assistant modeled on **928,384 Verified Records** from NYC 311 across 4 sectors (**Water & Sewer**, **Roads & Traffic**, **Housing & Buildings**, and **Public Health & Environment**) — **${resolutionRatePct.toFixed(1)}%** closure rate and **${avgWaitTimeHrs.toFixed(2)} hrs** avg wait. Click a quick prompt below or ask in English or Arabic.`,
+        ? `مرحباً بك في **مساعد سيتي بالس الذكي (Ask City Pulse AI)**. أنا خبير التحليلات البلدية المعتمد على **3,598,826 سجل موثق (3.60M)** من NYC 311 عبر 4 قطاعات رئيسية (الطرق والمرور 45.2%، الإسكان والمباني 32.8%، الصحة العامة والبيئة 13.7%، والمياه والصرف 8.4%) — نسبة الإغلاق **${resolutionRatePct.toFixed(2)}%**، الالتزام بـ SLA **60.5%** (الهدف 85.0%)، ومتوسط الحل **${avgWaitTimeHrs.toFixed(2)} ساعة** (الوسيط 7.32 ساعة). اختر أحد الأسئلة السريعة أدناه أو اكتب استفسارك بالعربية أو الإنجليزية.`
+        : `Welcome to **Ask City Pulse AI**. I am your municipal analytics assistant modeled on **3,598,826 Verified Records (3.60M)** from NYC 311 across 4 sectors (**Roads & Traffic 45.2%**, **Housing & Buildings 32.8%**, **Public Health & Environment 13.7%**, and **Water & Sewer 8.4%**) — **${resolutionRatePct.toFixed(2)}%** closure rate, **60.5%** SLA compliance (vs. 85.0% target), and **${avgWaitTimeHrs.toFixed(2)} hrs** avg / **7.32 hrs** median resolution. Click a quick prompt below or ask in English or Arabic.`,
     timestamp: language === 'ar' ? 'الآن' : 'Now',
     source: 'gemini-4-hydrogen',
     mapsGrounded: false,
@@ -370,8 +372,8 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
                     ? 'وضع n8n Webhook · نقطة ربط مخصصة'
                     : 'n8n Webhook Mode · Custom Endpoint'
                   : language === 'ar'
-                  ? '928,384 سجل موثق — أكثر من 900 ألف بلاغ · 4 قطاعات'
-                  : '928,384 Verified Records · 4 Municipal Sectors'}
+                  ? '3,598,826 سجل موثق (3.60M) · 4 قطاعات'
+                  : '3,598,826 Verified Records (3.60M) · 4 Municipal Sectors'}
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">

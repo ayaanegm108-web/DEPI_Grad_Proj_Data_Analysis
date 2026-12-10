@@ -33,6 +33,8 @@ import {
 import { NYC_LANGUAGES, TRANSLATIONS } from '../i18n';
 import { useCityData } from '../context/CityDataContext';
 import { CORONA_SPARKING_WIRE_HAZARD } from '../data/civicFeaturesData';
+import { CITIZEN_2026_CORE } from '../data/citizen2026Baseline';
+import { OFFICIAL_2026_CORE } from '../data/official2026Baseline';
 import { CityPulseLogo } from './CityPulseLogo';
 import { LiveAgencyDispatchInbox } from './LiveAgencyDispatchInbox';
 import { CitizenAvatar } from './CitizenAvatar';
@@ -132,8 +134,8 @@ const ROLE_OPTIONS: Array<{
     labelAr: 'باحث ومحلل بيانات',
     short: 'Researcher',
     shortAr: 'باحث بيانات',
-    summary: 'Data Trends & Heatmaps · Star Schema Lab (928,384) · Open Data',
-    summaryAr: 'مستكشف البيانات والأنماط · مختبر مخطط النجمة (928,384) · البيانات المفتوحة',
+    summary: 'Data Trends & Heatmaps · Star Schema Lab (3.60M) · Open Data',
+    summaryAr: 'مستكشف البيانات والأنماط · مختبر مخطط النجمة (3.60M) · البيانات المفتوحة',
     icon: Database,
   },
 ];
@@ -151,6 +153,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   const isAr = theme.language === 'ar';
   const {
     metrics,
+    statsOverride,
     unreadDispatchCount,
     notifications,
     unreadNotificationCount,
@@ -162,6 +165,11 @@ export const TopNav: React.FC<TopNavProps> = ({
   const isCitizen = activeRole === 'citizen';
   const isOfficial = activeRole === 'official';
   const isResearcher = activeRole === 'researcher';
+  const officialTotalRecords =
+    (typeof statsOverride?.totalRequests === 'number' &&
+    statsOverride.totalRequests > 0
+      ? Math.round(statsOverride.totalRequests)
+      : OFFICIAL_2026_CORE.totalRequests) + metrics.newlySubmittedCount;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
@@ -724,15 +732,43 @@ export const TopNav: React.FC<TopNavProps> = ({
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="min-w-0 flex-1 text-slate-600 dark:text-slate-400 font-medium flex items-center gap-2">
             <span className="truncate">
-              {theme.language === 'ar'
+              {isCitizen
+                ? theme.language === 'ar'
+                  ? `بوابة نيويورك 311 · ${(
+                      CITIZEN_2026_CORE.totalRequests + metrics.newlySubmittedCount
+                    ).toLocaleString()} سجل موثق (${
+                      CITIZEN_2026_CORE.shortTotalLabel
+                    }) · الدور النشط: ${activeRoleMeta.labelAr}`
+                  : `NYC 311 Urban Intelligence · ${(
+                      CITIZEN_2026_CORE.totalRequests + metrics.newlySubmittedCount
+                    ).toLocaleString()} Verified Records (${
+                      CITIZEN_2026_CORE.shortTotalLabel
+                    }) · Active Role: ${activeRoleMeta.label}`
+                : isOfficial
+                ? theme.language === 'ar'
+                  ? `بوابة نيويورك 311 · ${officialTotalRecords.toLocaleString()} سجل موثق (${
+                      OFFICIAL_2026_CORE.shortTotalCompact
+                    }) · الدور النشط: ${activeRoleMeta.labelAr}`
+                  : `NYC 311 Urban Intelligence · ${officialTotalRecords.toLocaleString()} Verified Records (${
+                      OFFICIAL_2026_CORE.shortTotalCompact
+                    }) · Active Role: ${activeRoleMeta.label}`
+                : theme.language === 'ar'
                 ? `بوابة نيويورك 311 · ${metrics.totalRequests.toLocaleString()} سجل موثق · الدور النشط: ${activeRoleMeta.labelAr}`
                 : `NYC 311 Urban Intelligence · ${metrics.totalRequests.toLocaleString()} Verified Records · Active Role: ${activeRoleMeta.label}`}
             </span>
-            {metrics.newlySubmittedCount > 0 && (
+            {isCitizen || isOfficial ? (
               <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono-tabular font-semibold text-emerald-700 dark:text-[#10B981] shrink-0">
-                +{metrics.newlySubmittedCount}{' '}
-                {theme.language === 'ar' ? 'حي' : 'live'}
+                {theme.language === 'ar'
+                  ? 'مزامنة 2026 مباشرة'
+                  : '2026 Live Sync'}
               </span>
+            ) : (
+              metrics.newlySubmittedCount > 0 && (
+                <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono-tabular font-semibold text-emerald-700 dark:text-[#10B981] shrink-0">
+                  +{metrics.newlySubmittedCount}{' '}
+                  {theme.language === 'ar' ? 'حي' : 'live'}
+                </span>
+              )
             )}
           </div>
 

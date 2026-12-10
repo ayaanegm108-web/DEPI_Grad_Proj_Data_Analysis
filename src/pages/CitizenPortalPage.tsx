@@ -63,6 +63,7 @@ import {
 } from '../data/civicFeaturesData';
 import { TRANSLATIONS, localizeSeverity, localizeStatus } from '../i18n';
 import { useCityData } from '../context/CityDataContext';
+import { CITIZEN_2026_CORE } from '../data/citizen2026Baseline';
 import GameApp from '../game/GameApp';
 import { GpsLocationMode, IncidentPinMap } from '../components/IncidentPinMap';
 import {
@@ -738,9 +739,13 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
         !a.contentType.toLowerCase().includes('application/json') &&
         a.rawText.trim().startsWith('<');
 
+      const isStartingServerHtml = (a: { rawText: string }) =>
+        /starting server|loading\.\.\./i.test(a.rawText.slice(0, 600));
+
       let attempt = await callVisionEndpoint('/api/gemini/photo-report');
-      for (let retry = 0; retry < 2 && isHtmlPayload(attempt); retry += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      for (let retry = 0; retry < 5 && isHtmlPayload(attempt); retry += 1) {
+        const delayMs = isStartingServerHtml(attempt) ? 1800 : 1200;
+        await new Promise((resolve) => window.setTimeout(resolve, delayMs));
         attempt = await callVisionEndpoint('/api/gemini/photo-report');
       }
 
@@ -749,6 +754,15 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
       }
 
       const { res: response, contentType, rawText } = attempt;
+
+      if (isHtmlPayload(attempt)) {
+        setVisionError(
+          language === 'ar'
+            ? 'الخادم قيد إعادة التشغيل حالياً. يرجى الانتظار بضع ثوانٍ ثم إعادة رفع الصورة أو تحديث الصفحة.'
+            : 'The backend server is finishing startup. Please wait a few seconds and try uploading the photo again.'
+        );
+        return;
+      }
 
       let payload: {
         complaintType?: string;
@@ -769,17 +783,18 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
       try {
         payload = JSON.parse(rawText);
       } catch (parseErr) {
-        console.error('[AI Instant Photo Report] JSON parse error:', {
+        console.warn('[AI Instant Photo Report] Non-JSON response received:', {
           status: response.status,
           contentType,
           parseErr,
-          rawResponsePreview: rawText.slice(0, 400),
+          rawResponsePreview: rawText.slice(0, 200),
         });
-        throw new Error(
+        setVisionError(
           language === 'ar'
             ? `استجابة غير متوقعة من خدمة التحليل البصري (HTTP ${response.status}). يرجى إعادة تحديث الصفحة والمحاولة مرة أخرى.`
             : `Unexpected vision service response (HTTP ${response.status}). Please refresh the preview and try again.`
         );
+        return;
       }
 
       if (!response.ok || !payload.category || !payload.complaintType) {
@@ -1746,8 +1761,18 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                 </span>
                 <span className="text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-white/80 dark:bg-[#0F172A] border border-sky-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
                   {language === 'ar'
-                    ? `متوسط ${metrics.totalRequests.toLocaleString()} سجل NYC 311`
-                    : `${metrics.totalRequests.toLocaleString()} NYC 311 Avg`}
+                    ? `متوسط ${(
+                        CITIZEN_2026_CORE.totalRequests +
+                        metrics.newlySubmittedCount
+                      ).toLocaleString()} سجل NYC 311 (${
+                        CITIZEN_2026_CORE.shortTotalLabel
+                      })`
+                    : `${(
+                        CITIZEN_2026_CORE.totalRequests +
+                        metrics.newlySubmittedCount
+                      ).toLocaleString()} NYC 311 Avg (${
+                        CITIZEN_2026_CORE.shortTotalLabel
+                      })`}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2305,7 +2330,10 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                           · {language === 'ar' ? 'الحالة:' : 'Status:'}{' '}
                           {localizeStatus(lastSubmittedReceipt.ticket.status, language)} ·{' '}
                           {language === 'ar' ? 'الإجمالي الموثق:' : 'Live Total:'}{' '}
-                          {metrics.totalRequests.toLocaleString()}
+                          {(
+                            CITIZEN_2026_CORE.totalRequests +
+                            metrics.newlySubmittedCount
+                          ).toLocaleString()}
                         </div>
                       )}
                     </div>

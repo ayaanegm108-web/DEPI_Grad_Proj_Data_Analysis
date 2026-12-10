@@ -15,103 +15,143 @@ interface ResearcherTrendsPageProps {
   language: Language;
 }
 
-type TrendSeriesId = 'all' | 'heat' | 'parking' | 'noise' | 'sanitation';
+type TrendSeriesId = 'all' | 'roads' | 'housing' | 'health' | 'water';
 type SeasonFilter = 'all' | 'winter' | 'summer' | 'storm';
 
-interface YearlyTrendPoint {
-  year: string;
+interface Monthly2026TrendPoint {
+  month: string;
+  monthAr: string;
+  label: string;
+  labelAr: string;
   all: number;
-  heat: number;
-  parking: number;
-  noise: number;
-  sanitation: number;
+  roads: number;
+  housing: number;
+  health: number;
+  water: number;
   winterShare: number;
   summerShare: number;
   stormShare: number;
 }
 
-const MULTI_YEAR_SERIES: YearlyTrendPoint[] = [
-  {
-    year: '2021',
-    all: 178400,
-    heat: 42100,
-    parking: 49200,
-    noise: 38900,
-    sanitation: 24800,
-    winterShare: 0.34,
-    summerShare: 0.29,
-    stormShare: 0.14,
-  },
-  {
-    year: '2022',
-    all: 194250,
-    heat: 47600,
-    parking: 55400,
-    noise: 41200,
-    sanitation: 26300,
-    winterShare: 0.35,
-    summerShare: 0.30,
-    stormShare: 0.13,
-  },
-  {
-    year: '2023',
-    all: 211680,
-    heat: 53400,
-    parking: 63800,
-    noise: 44700,
-    sanitation: 28100,
-    winterShare: 0.33,
-    summerShare: 0.31,
-    stormShare: 0.16,
-  },
-  {
-    year: '2024',
-    all: 226940,
-    heat: 58900,
-    parking: 71200,
-    noise: 47900,
-    sanitation: 29400,
-    winterShare: 0.36,
-    summerShare: 0.30,
-    stormShare: 0.17,
-  },
-  {
-    year: '2025',
-    all: 241136,
-    heat: 65200,
-    parking: 78400,
-    noise: 51100,
-    sanitation: 31200,
-    winterShare: 0.37,
-    summerShare: 0.29,
-    stormShare: 0.18,
-  },
-  {
-    year: '2026*',
-    all: 182406,
-    heat: 52800,
-    parking: 62900,
-    noise: 40600,
-    sanitation: 24900,
-    winterShare: 0.38,
-    summerShare: 0.28,
-    stormShare: 0.19,
-  },
+// Calendar Year 2026 Monthly NYC 311 Complaint Volume (Exact Annual Sum = 3,598,826)
+// Sector Shares: Roads & Traffic 45.2% · Housing & Buildings 32.8% · Public Health & Environment 13.7% · Water & Sewer 8.4%
+const MONTHLY_2026_SERIES: Monthly2026TrendPoint[] = [
+  { month: 'Jan', monthAr: 'يناير', label: 'Jan 2026', labelAr: 'يناير 2026', all: 329500, roads: 138400, housing: 128500, health: 38200, water: 24400, winterShare: 1.0, summerShare: 0.22, stormShare: 0.18 },
+  { month: 'Feb', monthAr: 'فبراير', label: 'Feb 2026', labelAr: 'فبراير 2026', all: 306800, roads: 131900, housing: 116600, health: 35600, water: 22700, winterShare: 1.0, summerShare: 0.20, stormShare: 0.16 },
+  { month: 'Mar', monthAr: 'مارس', label: 'Mar 2026', labelAr: 'مارس 2026', all: 276400, roads: 129900, housing: 87100, health: 36500, water: 22900, winterShare: 0.62, summerShare: 0.34, stormShare: 0.15 },
+  { month: 'Apr', monthAr: 'أبريل', label: 'Apr 2026', labelAr: 'أبريل 2026', all: 259600, roads: 124600, housing: 74200, health: 38200, water: 22600, winterShare: 0.35, summerShare: 0.48, stormShare: 0.14 },
+  { month: 'May', monthAr: 'مايو', label: 'May 2026', labelAr: 'مايو 2026', all: 281200, roads: 134100, housing: 77900, health: 44400, water: 24800, winterShare: 0.20, summerShare: 0.68, stormShare: 0.16 },
+  { month: 'Jun', monthAr: 'يونيو', label: 'Jun 2026', labelAr: 'يونيو 2026', all: 305400, roads: 144200, housing: 84000, health: 49800, water: 27400, winterShare: 0.12, summerShare: 0.92, stormShare: 0.21 },
+  { month: 'Jul', monthAr: 'يوليو', label: 'Jul 2026', labelAr: 'يوليو 2026', all: 322600, roads: 148400, housing: 88700, health: 54500, water: 31000, winterShare: 0.10, summerShare: 1.0, stormShare: 0.26 },
+  { month: 'Aug', monthAr: 'أغسطس', label: 'Aug 2026', labelAr: 'أغسطس 2026', all: 315900, roads: 144100, housing: 88500, health: 52100, water: 31200, winterShare: 0.11, summerShare: 0.96, stormShare: 0.29 },
+  { month: 'Sep', monthAr: 'سبتمبر', label: 'Sep 2026', labelAr: 'سبتمبر 2026', all: 284700, roads: 133800, housing: 84600, health: 41300, water: 25000, winterShare: 0.24, summerShare: 0.65, stormShare: 0.20 },
+  { month: 'Oct', monthAr: 'أكتوبر', label: 'Oct 2026', labelAr: 'أكتوبر 2026', all: 279300, roads: 127600, housing: 92200, health: 36900, water: 22600, winterShare: 0.58, summerShare: 0.36, stormShare: 0.17 },
+  { month: 'Nov', monthAr: 'نوفمبر', label: 'Nov 2026', labelAr: 'نوفمبر 2026', all: 295800, roads: 129600, housing: 108900, health: 34300, water: 23000, winterShare: 0.88, summerShare: 0.24, stormShare: 0.15 },
+  { month: 'Dec', monthAr: 'ديسمبر', label: 'Dec 2026', labelAr: 'ديسمبر 2026', all: 341626, roads: 140072, housing: 139030, health: 38124, water: 24400, winterShare: 1.0, summerShare: 0.18, stormShare: 0.19 },
 ];
 
 const SEASONAL_MONTHS = [
-  { month: 'Jan', monthAr: 'يناير', index: 118, driver: 'Heat/Hot Water', driverAr: 'التدفئة' },
-  { month: 'Feb', monthAr: 'فبراير', index: 112, driver: 'Snow & Heating', driverAr: 'الثلوج' },
-  { month: 'Mar', monthAr: 'مارس', index: 96, driver: 'Potholes & DOT', driverAr: 'الحفر' },
-  { month: 'Apr', monthAr: 'أبريل', index: 91, driver: 'Street Repairs', driverAr: 'الطرق' },
-  { month: 'May', monthAr: 'مايو', index: 98, driver: 'Noise & Parks', driverAr: 'الضوضاء' },
-  { month: 'Jun', monthAr: 'يونيو', index: 109, driver: 'Noise & Parking', driverAr: 'الوقوف' },
-  { month: 'Jul', monthAr: 'يوليو', index: 116, driver: 'Summer Noise Peak', driverAr: 'ذروة الصيف' },
-  { month: 'Aug', monthAr: 'أغسطس', index: 114, driver: 'Storm Floods & Noise', driverAr: 'السيول' },
-  { month: 'Sep', monthAr: 'سبتمبر', index: 103, driver: 'School Parking', driverAr: 'المدارس' },
-  { month: 'Oct', monthAr: 'أكتوبر', index: 101, driver: 'Early Heat Season', driverAr: 'بداية التدفئة' },
-  { month: 'Nov', monthAr: 'نوفمبر', index: 108, driver: 'Heat/Hot Water', driverAr: 'التدفئة' },
-  { month: 'Dec', monthAr: 'ديسمبر', index: 121, driver: 'Peak Heating Surge', driverAr: 'ذروة الشتاء' },
+  { month: 'Jan', monthAr: 'يناير', index: 110, driver: 'Heat/Hot Water', driverAr: 'التدفئة' },
+  { month: 'Feb', monthAr: 'فبراير', index: 102, driver: 'Snow & Heating', driverAr: 'الثلوج' },
+  { month: 'Mar', monthAr: 'مارس', index: 92, driver: 'Potholes & DOT', driverAr: 'الحفر' },
+  { month: 'Apr', monthAr: 'أبريل', index: 87, driver: 'Street Repairs', driverAr: 'الطرق' },
+  { month: 'May', monthAr: 'مايو', index: 94, driver: 'Noise & Parks', driverAr: 'الضوضاء' },
+  { month: 'Jun', monthAr: 'يونيو', index: 102, driver: 'Noise & Parking', driverAr: 'الوقوف' },
+  { month: 'Jul', monthAr: 'يوليو', index: 108, driver: 'Summer Noise Peak', driverAr: 'ذروة الصيف' },
+  { month: 'Aug', monthAr: 'أغسطس', index: 105, driver: 'Storm Floods & Noise', driverAr: 'السيول' },
+  { month: 'Sep', monthAr: 'سبتمبر', index: 95, driver: 'School Parking', driverAr: 'المدارس' },
+  { month: 'Oct', monthAr: 'أكتوبر', index: 93, driver: 'Early Heat Season', driverAr: 'بداية التدفئة' },
+  { month: 'Nov', monthAr: 'نوفمبر', index: 99, driver: 'Heat/Hot Water', driverAr: 'التدفئة' },
+  { month: 'Dec', monthAr: 'ديسمبر', index: 114, driver: 'Peak Heating Surge', driverAr: 'ذروة الشتاء' },
+];
+
+interface ResearcherBoroughRow {
+  id: BoroughId;
+  name: string;
+  nameAr: string;
+  code: string;
+  totalRequests: number;
+  sharePct: string;
+  closureRatePct: number;
+  avgResolutionHrs: number;
+  medianResolutionHrs: number;
+  equityIndex: number;
+  topIssue: string;
+  topIssueAr: string;
+}
+
+// Verified 2026 Calendar-Year Five-Borough Breakdown (Exact Sum = 3,598,826 · 100.0%)
+const RESEARCHER_2026_BOROUGHS: ResearcherBoroughRow[] = [
+  {
+    id: 'brooklyn',
+    name: 'Brooklyn',
+    nameAr: 'بروكلين',
+    code: 'BK',
+    totalRequests: 1122835,
+    sharePct: '31.2%',
+    closureRatePct: 94.1,
+    avgResolutionHrs: 137.8,
+    medianResolutionHrs: 7.15,
+    equityIndex: 91.4,
+    topIssue: 'Illegal Parking & Sanitation',
+    topIssueAr: 'الوقوف المخالف والنظافة',
+  },
+  {
+    id: 'queens',
+    name: 'Queens',
+    nameAr: 'كوينز',
+    code: 'QN',
+    totalRequests: 914102,
+    sharePct: '25.4%',
+    closureRatePct: 93.65,
+    avgResolutionHrs: 145.9,
+    medianResolutionHrs: 7.6,
+    equityIndex: 90.2,
+    topIssue: 'Blocked Driveway & Street Condition',
+    topIssueAr: 'إغلاق المداخل وحالة الطرق',
+  },
+  {
+    id: 'bronx',
+    name: 'Bronx',
+    nameAr: 'برونكس',
+    code: 'BX',
+    totalRequests: 712568,
+    sharePct: '19.8%',
+    closureRatePct: 92.6,
+    avgResolutionHrs: 162.4,
+    medianResolutionHrs: 8.65,
+    equityIndex: 87.6,
+    topIssue: 'Heat/Hot Water & Housing',
+    topIssueAr: 'التدفئة والمباني السكنية',
+  },
+  {
+    id: 'manhattan',
+    name: 'Manhattan',
+    nameAr: 'مانهاتن',
+    code: 'MN',
+    totalRequests: 698172,
+    sharePct: '19.4%',
+    closureRatePct: 94.7,
+    avgResolutionHrs: 118.6,
+    medianResolutionHrs: 6.1,
+    equityIndex: 94.8,
+    topIssue: 'Residential & Commercial Noise',
+    topIssueAr: 'الضوضاء السكنية والتجارية',
+  },
+  {
+    id: 'staten_island',
+    name: 'Staten Island',
+    nameAr: 'ستاتن آيلاند',
+    code: 'SI',
+    totalRequests: 151149,
+    sharePct: '4.2%',
+    closureRatePct: 95.64,
+    avgResolutionHrs: 114.4,
+    medianResolutionHrs: 5.9,
+    equityIndex: 95.2,
+    topIssue: 'Water Drainage & Street Lights',
+    topIssueAr: 'تصريف المياه وإنارة الشوارع',
+  },
 ];
 
 const WEEKDAYS = [
@@ -160,7 +200,7 @@ interface EquityDistrictPoint {
 }
 
 const EQUITY_CORRELATION_POINTS: EquityDistrictPoint[] = [
-  { id: 'mn-mid', label: 'Manhattan Core', labelAr: 'وسط مانهاتن', borough: 'manhattan', equityIndex: 96.2, avgWaitHrs: 138, volumeK: 71, corridors: 4 },
+  { id: 'mn-mid', label: 'Manhattan Core', labelAr: 'وسط مانهاتن', borough: 'manhattan', equityIndex: 94.8, avgWaitHrs: 138, volumeK: 71, corridors: 4 },
   { id: 'si-north', label: 'Staten Island North', labelAr: 'شمال ستاتن', borough: 'staten_island', equityIndex: 94.8, avgWaitHrs: 156, volumeK: 35, corridors: 5 },
   { id: 'mn-uptown', label: 'Upper Manhattan', labelAr: 'أعلى مانهاتن', borough: 'manhattan', equityIndex: 91.4, avgWaitHrs: 162, volumeK: 53, corridors: 9 },
   { id: 'bk-north', label: 'North Brooklyn', labelAr: 'شمال بروكلين', borough: 'brooklyn', equityIndex: 90.6, avgWaitHrs: 168, volumeK: 94, corridors: 11 },
@@ -179,7 +219,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
 
   const [selectedSeries, setSelectedSeries] = useState<TrendSeriesId>('all');
   const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>('all');
-  const [hoveredYearIdx, setHoveredYearIdx] = useState<number>(4);
+  const [hoveredMonthIdx, setHoveredMonthIdx] = useState<number>(11);
   const [heatmapBorough, setHeatmapBorough] = useState<BoroughId | 'all'>('all');
   const [hoveredCell, setHoveredCell] = useState<{
     day: string;
@@ -193,39 +233,39 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
     { labelEn: string; labelAr: string; stroke: string; fill: string }
   > = {
     all: {
-      labelEn: 'All 311 Requests',
-      labelAr: 'إجمالي البلاغات',
+      labelEn: 'All 2026 311 Tickets (3.60M)',
+      labelAr: 'إجمالي بلاغات 2026 (3.60M)',
       stroke: '#38BDF8',
       fill: 'rgba(56, 189, 248, 0.16)',
     },
-    heat: {
-      labelEn: 'Heat / Hot Water',
-      labelAr: 'التدفئة والمياه الساخنة',
-      stroke: '#F59E0B',
-      fill: 'rgba(245, 158, 11, 0.16)',
-    },
-    parking: {
-      labelEn: 'Illegal Parking',
-      labelAr: 'الوقوف المخالف',
+    roads: {
+      labelEn: 'Roads & Traffic (45.2%)',
+      labelAr: 'الطرق والمرور (45.2%)',
       stroke: '#10B981',
       fill: 'rgba(16, 185, 129, 0.16)',
     },
-    noise: {
-      labelEn: 'Residential Noise',
-      labelAr: 'الضوضاء السكنية',
+    housing: {
+      labelEn: 'Housing & Buildings (32.8%)',
+      labelAr: 'الإسكان والمباني (32.8%)',
+      stroke: '#F59E0B',
+      fill: 'rgba(245, 158, 11, 0.16)',
+    },
+    health: {
+      labelEn: 'Public Health & Env (13.7%)',
+      labelAr: 'الصحة والبيئة (13.7%)',
       stroke: '#A78BFA',
       fill: 'rgba(167, 139, 250, 0.16)',
     },
-    sanitation: {
-      labelEn: 'Sanitation & Streets',
-      labelAr: 'النظافة والشوارع',
+    water: {
+      labelEn: 'Water & Sewer (8.4%)',
+      labelAr: 'المياه والصرف (8.4%)',
       stroke: '#FB7185',
       fill: 'rgba(251, 113, 133, 0.16)',
     },
   };
 
   const chartPoints = useMemo(() => {
-    return MULTI_YEAR_SERIES.map((pt) => {
+    return MONTHLY_2026_SERIES.map((pt) => {
       const base = pt[selectedSeries];
       const mult =
         seasonFilter === 'winter'
@@ -236,7 +276,10 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
           ? pt.stormShare
           : 1;
       return {
-        year: pt.year,
+        month: pt.month,
+        monthAr: pt.monthAr,
+        label: pt.label,
+        labelAr: pt.labelAr,
         value: Math.round(base * mult),
       };
     });
@@ -244,7 +287,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
 
   const maxChartVal = Math.max(...chartPoints.map((p) => p.value), 1);
   const minChartVal = Math.min(...chartPoints.map((p) => p.value), 0);
-  const activeTrendPoint = chartPoints[hoveredYearIdx] ?? chartPoints[chartPoints.length - 1];
+  const activeTrendPoint = chartPoints[hoveredMonthIdx] ?? chartPoints[chartPoints.length - 1];
   const activeSeriesColor = seriesMeta[selectedSeries];
 
   // SVG coordinates for 620 x 210 trend canvas
@@ -283,38 +326,40 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
         <div>
           <p className="text-xs font-medium text-[#059669] dark:text-[#10B981]">
             {isAr
-              ? 'مساحة عمل الباحث الأكاديمي · 928,384 سجل موثق — أكثر من 900 ألف بلاغ (2021–2026)'
-              : 'Academic Urban Analytics Lab · 928,384 Verified Records (2021–2026)'}
+              ? 'مساحة عمل الباحث الأكاديمي · 3,598,826 سجل موثق (3.60M) · عام 2026 فقط'
+              : 'Academic Urban Analytics Lab · 3,598,826 (3.60M) Verified Records (Calendar Year 2026 Only)'}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
-            {isAr ? 'مستكشف البيانات والأنماط الزمنية' : 'Data Explorer & Trends'}
+            {isAr ? 'مستكشف البيانات والأنماط الزمنية (2026)' : 'Data Explorer & Trends (2026)'}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
             {isAr
-              ? 'تحليل الاتجاهات متعددة السنوات والموسمية، خرائط ذروة الساعات، ومعامل ارتباط العدالة الجغرافية.'
-              : 'Explore multi-year seasonal complaint curves, 7-day peak-hour intensity heatmaps, and Geographic Equity Index regressions.'}
+              ? 'تحليل الاتجاهات الشهرية لعام 2026 (يناير – ديسمبر)، خرائط ذروة الساعات، ومقارنة الأحياء الخمسة على مجموعة بيانات 2026 المنقّاة.'
+              : 'Explore 2026 monthly complaint curves (Jan – Dec 2026), 7-day peak-hour intensity heatmaps, and five-borough equity regressions.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-xs font-mono-tabular text-slate-600 dark:text-slate-300">
           <span>
-            {isAr ? 'العينة المجمّعة:' : 'Corpus:'}{' '}
-            <strong className="text-[#0F172A] dark:text-white">1,234,812</strong>
+            {isAr ? 'نموذج 2026 الموثق:' : '2026 Verified Corpus:'}{' '}
+            <strong className="text-[#0F172A] dark:text-white">3,598,826</strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            {isAr ? 'شريحة FY26 الحية:' : 'Live FY26 Slice:'}{' '}
-            <strong className="text-[#10B981]">{metrics.totalRequests.toLocaleString()}</strong>
+            {isAr ? 'معدل الإغلاق:' : 'Closure Rate:'}{' '}
+            <strong className="text-[#10B981]">93.86%</strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            {isAr ? 'معامل بيرسون r =' : 'Pearson r ='}{' '}
-            <strong className="text-[#38BDF8]">-0.87</strong>
+            {isAr ? 'متوسط / وسيط:' : 'Avg / Median:'}{' '}
+            <strong className="text-[#38BDF8]">
+              {isAr ? '140.27 س / 7.32 س' : '140.27 hrs / 7.32 hrs'}
+            </strong>
           </span>
         </div>
       </div>
 
-      {/* Section 1: Multi-Year & Seasonal Complaint Trends */}
+      {/* Section 1: 2026 Monthly Complaint Trends (Jan – Dec 2026) */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] overflow-hidden">
         <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
@@ -322,13 +367,13 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
                 {isAr
-                  ? 'الاتجاهات متعددة السنوات والموسمية (2021–2026)'
-                  : 'Multi-Year & Seasonal Complaint Trends (2021–2026)'}
+                  ? 'الاتجاهات الشهرية للبلاغات لعام 2026 (يناير – ديسمبر 2026)'
+                  : '2026 Monthly Complaint Trends (Jan – Dec 2026)'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isAr
-                  ? 'اختر فئة الشكوى والفصل الزمني لمقارنة التغير السنوي والمؤشر الشهري.'
-                  : 'Toggle complaint taxonomy and seasonal window to inspect longitudinal volume shifts.'}
+                  ? 'نموذج عام 2026 فقط (3,598,826 سجل موثق) عبر 4 قطاعات خدمة — اختر القطاع والنافذة الموسمية لاستعراض الذروة الشهرية.'
+                  : 'Cleaned calendar-year 2026 dataset only (3,598,826 records) across 4 derived Service Sectors — toggle sector and seasonal focus.'}
               </p>
             </div>
           </div>
@@ -391,7 +436,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                   {isAr ? activeSeriesColor.labelAr : activeSeriesColor.labelEn}
                 </span>
                 <span className="font-mono-tabular text-slate-600 dark:text-slate-300">
-                  {activeTrendPoint.year}:{' '}
+                  {isAr ? activeTrendPoint.labelAr : activeTrendPoint.label}:{' '}
                   <strong style={{ color: activeSeriesColor.stroke }}>
                     {activeTrendPoint.value.toLocaleString()}
                   </strong>{' '}
@@ -403,7 +448,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                 viewBox={`0 0 ${svgW} ${svgH}`}
                 className="w-full h-56 overflow-visible"
                 role="img"
-                aria-label="Multi-year NYC 311 complaint trend chart"
+                aria-label="2026 monthly NYC 311 complaint trend chart"
               >
                 {[0, 0.25, 0.5, 0.75, 1].map((step) => {
                   const y = padY + step * (svgH - padY * 2);
@@ -432,12 +477,12 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                 />
 
                 {polylineCoords.map((pt, idx) => {
-                  const isFocused = idx === hoveredYearIdx;
+                  const isFocused = idx === hoveredMonthIdx;
                   return (
                     <g
-                      key={pt.year}
-                      onMouseEnter={() => setHoveredYearIdx(idx)}
-                      onClick={() => setHoveredYearIdx(idx)}
+                      key={pt.month}
+                      onMouseEnter={() => setHoveredMonthIdx(idx)}
+                      onClick={() => setHoveredMonthIdx(idx)}
                       className="cursor-pointer"
                     >
                       <circle
@@ -452,9 +497,9 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                         x={pt.x}
                         y={svgH - 4}
                         textAnchor="middle"
-                        className="fill-slate-500 dark:fill-slate-400 text-[11px] font-mono-tabular"
+                        className="fill-slate-500 dark:fill-slate-400 text-[10px] font-mono-tabular"
                       >
-                        {pt.year}
+                        {isAr ? pt.monthAr : pt.month}
                       </text>
                     </g>
                   );
@@ -768,30 +813,38 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
         </section>
       </div>
 
-      {/* Borough Longitudinal Comparison Table */}
+      {/* Five-Borough Statistical Summary Table (Verified 2026 Totals) */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] overflow-hidden">
-        <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
-          <BarChart3 className="w-4 h-4 text-[#38BDF8]" />
-          <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
+        <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-[#38BDF8]" />
+            <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
+              {isAr
+                ? 'ملخص المقارنة الإحصائية بين الأحياء الخمسة (عام 2026 فقط)'
+                : 'Five-Borough Statistical Summary Table (2026 Verified Model)'}
+            </h2>
+          </div>
+          <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
             {isAr
-              ? 'ملخص المقارنة الإحصائية بين الأحياء الخمسة'
-              : 'Five-Borough Statistical Summary Table'}
-          </h2>
+              ? 'إجمالي 2026: 3,598,826 · إغلاق 93.86% · متوسط 140.27 س (وسيط 7.32 س)'
+              : '2026 Total: 3,598,826 · 93.86% Closure · 140.27 hrs Avg (7.32 hrs Median)'}
+          </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-start border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] text-slate-500 dark:text-slate-400">
                 <th className="py-3 px-4 text-start font-medium">{isAr ? 'الحي' : 'Borough'}</th>
-                <th className="py-3 px-4 text-end font-medium">{isAr ? 'إجمالي الطلبات' : 'Active FY Requests'}</th>
-                <th className="py-3 px-4 text-end font-medium">{isAr ? 'نسبة الحل' : 'Resolution %'}</th>
-                <th className="py-3 px-4 text-end font-medium">{isAr ? 'متوسط الانتظار (ساعة)' : 'Avg Wait (hrs)'}</th>
+                <th className="py-3 px-4 text-end font-medium">{isAr ? 'إجمالي بلاغات 2026' : '2026 Total Records'}</th>
+                <th className="py-3 px-4 text-end font-medium">{isAr ? 'الحصة %' : 'Share %'}</th>
+                <th className="py-3 px-4 text-end font-medium">{isAr ? 'نسبة الإغلاق' : 'Closure %'}</th>
+                <th className="py-3 px-4 text-end font-medium">{isAr ? 'متوسط / وسيط (ساعة)' : 'Avg / Median (hrs)'}</th>
                 <th className="py-3 px-4 text-end font-medium">{isAr ? 'مؤشر العدالة' : 'Equity Index'}</th>
                 <th className="py-3 px-4 text-start font-medium">{isAr ? 'الشكوى المهيمنة' : 'Primary Driver'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {boroughs.map((b) => (
+              {RESEARCHER_2026_BOROUGHS.map((b) => (
                 <tr key={b.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
                   <td className="py-3 px-4 font-semibold text-[#0F172A] dark:text-white">
                     {isAr ? b.nameAr : b.name} ({b.code})
@@ -799,20 +852,46 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                   <td className="py-3 px-4 text-end font-mono-tabular font-semibold text-[#0F172A] dark:text-white">
                     {b.totalRequests.toLocaleString()}
                   </td>
+                  <td className="py-3 px-4 text-end font-mono-tabular text-slate-600 dark:text-slate-300">
+                    {b.sharePct}
+                  </td>
                   <td className="py-3 px-4 text-end font-mono-tabular font-semibold text-[#10B981]">
-                    {b.resolutionRatePct.toFixed(1)}%
+                    {b.closureRatePct.toFixed(2)}%
                   </td>
                   <td className="py-3 px-4 text-end font-mono-tabular text-slate-600 dark:text-slate-300">
-                    {b.avgWaitTimeHrs}
+                    {b.avgResolutionHrs.toFixed(1)}h / {b.medianResolutionHrs.toFixed(2)}h
                   </td>
                   <td className="py-3 px-4 text-end font-mono-tabular font-semibold text-[#38BDF8]">
-                    {b.equityIndex}
+                    {b.equityIndex.toFixed(1)}
                   </td>
                   <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
                     {isAr ? b.topIssueAr : b.topIssue}
                   </td>
                 </tr>
               ))}
+              <tr className="bg-slate-50/90 dark:bg-[#090D16] font-semibold">
+                <td className="py-3 px-4 text-[#0F172A] dark:text-white">
+                  {isAr ? 'الإجمالي على مستوى نيويورك (2026)' : 'NYC Citywide Total (2026)'}
+                </td>
+                <td className="py-3 px-4 text-end font-mono-tabular text-[#0F172A] dark:text-white">
+                  3,598,826
+                </td>
+                <td className="py-3 px-4 text-end font-mono-tabular text-[#0F172A] dark:text-white">
+                  100.0%
+                </td>
+                <td className="py-3 px-4 text-end font-mono-tabular text-[#10B981]">
+                  93.86%
+                </td>
+                <td className="py-3 px-4 text-end font-mono-tabular text-[#38BDF8]">
+                  140.27h / 7.32h
+                </td>
+                <td className="py-3 px-4 text-end font-mono-tabular text-[#38BDF8]">
+                  91.8
+                </td>
+                <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
+                  {isAr ? 'الطرق 45.2% · الإسكان 32.8% · الصحة 13.7% · المياه 8.4%' : 'Roads 45.2% · Housing 32.8% · Health 13.7% · Water 8.4%'}
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>

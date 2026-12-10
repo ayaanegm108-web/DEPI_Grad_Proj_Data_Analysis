@@ -472,8 +472,18 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
         payload?: PowerBiStatsOverridePayload | null;
         syncedAt?: string | null;
       };
-      // Drop legacy 1,230,119 cached baseline so unified 928,384 Verified Records applies cleanly
-      if (parsed.payload?.totalRequests === 1230119) {
+      // Drop legacy 1,230,119 / 928,384 cached baselines so unified 2026 (3,598,826) Verified Records applies cleanly
+      if (
+        parsed.payload?.totalRequests === 1230119 ||
+        parsed.payload?.totalRequests === 928384 ||
+        (typeof parsed.payload?.totalRequests === 'number' &&
+          parsed.payload.totalRequests < 1500000)
+      ) {
+        try {
+          localStorage.removeItem(POWERBI_STATS_OVERRIDE_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
         return { payload: null, syncedAt: null };
       }
       return {
@@ -1725,11 +1735,12 @@ export const CityDataProvider: React.FC<{ children: React.ReactNode }> = ({
       )
       .join('\n');
 
-    return `LIVE CITY PULSE DATA CONTEXT (AUTHORITATIVE):
+    return `LIVE CITY PULSE DATA CONTEXT (AUTHORITATIVE · 2026 BASELINE):
 CORE METRICS:
-- Total NYC 311 Requests: ${metrics.totalRequests.toLocaleString()} (baseline ${metrics.baselineTotalRequests.toLocaleString()} + ${metrics.newlySubmittedCount} newly submitted live citizen reports; ${metrics.liveResolvedCount} resolved live)
-- Overall Resolution Rate: ${metrics.resolutionRatePct}% (Closed share: ${ticketStatuses[0]?.percentage ?? 94.8}%)
-- Average Wait Time: ${metrics.avgWaitTimeHrs} hrs
+- Total NYC 311 Requests: ${metrics.totalRequests.toLocaleString()} (baseline ${metrics.baselineTotalRequests.toLocaleString()} / 3.60M + ${metrics.newlySubmittedCount} newly submitted live citizen reports; ${metrics.liveResolvedCount} resolved live)
+- Overall Closure Rate: ${metrics.resolutionRatePct}% (Closed share: ${ticketStatuses[0]?.percentage ?? 93.86}%) · Open Backlog: 6.1%
+- SLA Compliance: 60.5% vs 85.0% Target (-24.5% shortfall)
+- Average Resolution Time: ${metrics.avgWaitTimeHrs} hrs | Median Resolution Time: 7.32 hrs
 - Active / Non-Closed Requests: ${metrics.openRequests.toLocaleString()} (${metrics.activeCriticalCount} active critical)
 
 BOROUGH BREAKDOWN (LIVE):

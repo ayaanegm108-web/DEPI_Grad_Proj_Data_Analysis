@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Language } from '../types';
 import { TRANSLATIONS } from '../i18n';
+import { CITIZEN_2026_CORE } from '../data/citizen2026Baseline';
 
 export type PowerBiDashboardMode = 'live' | 'hist' | 'agency' | 'temporal';
 
@@ -49,9 +50,9 @@ export const POWERBI_DASHBOARDS: Record<
     labelAr: 'النظرة العامة (Overview)',
     labelEn: 'Overview (Historical Dataset)',
     descAr:
-      'تحليل البيانات التاريخية الأصلية لمدينة نيويورك (928,384 سجل موثق — أكثر من 900 ألف بلاغ).',
+      'تحليل البيانات التاريخية الأصلية لمدينة نيويورك (3,598,826 سجل موثق — 3.60M).',
     descEn:
-      'Comprehensive historical analysis of original NYC 311 data (928,384 Verified Records).',
+      'Comprehensive historical analysis of original NYC 311 data (3,598,826 / 3.60M Verified Records).',
   },
   agency: {
     url: 'https://app.powerbi.com/reportEmbed?reportId=bb4e097f-f447-4f58-ab86-4e659abb9bd0&autoAuth=true&pageName=b87c0a72811a873cbf6d&navContentPaneEnabled=false&filterPaneEnabled=false',
@@ -288,7 +289,13 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
                     dashboardMode === 'hist' ? 'text-white' : 'text-[#38BDF8]'
                   }`}
                 />
-                <span>{t.historicalAnalysisBtn}</span>
+                <span>
+                  {isCitizenMode
+                    ? isAr
+                      ? `النظرة العامة (${CITIZEN_2026_CORE.shortTotalLabel} سجل)`
+                      : `Overview (${CITIZEN_2026_CORE.shortTotalLabel} Records)`
+                    : t.historicalAnalysisBtn}
+                </span>
               </button>
 
               {!isCitizenMode && (
@@ -347,7 +354,11 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
               {dashboardMode === 'live'
                 ? t.liveReportsDesc
                 : dashboardMode === 'hist'
-                ? t.historicalAnalysisDesc
+                ? isCitizenMode
+                  ? isAr
+                    ? `تحليل شامل لبيانات نيويورك 311 (${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق · ${CITIZEN_2026_CORE.slaCompliancePct}% SLA · ${CITIZEN_2026_CORE.resolutionRatePct}% إغلاق).`
+                    : `Comprehensive historical analysis of NYC 311 data (${CITIZEN_2026_CORE.totalRequests.toLocaleString()} Verified Records · ${CITIZEN_2026_CORE.slaCompliancePct}% SLA · ${CITIZEN_2026_CORE.resolutionRatePct}% Closure).`
+                  : t.historicalAnalysisDesc
                 : isAr
                 ? activeDashboard.descAr
                 : activeDashboard.descEn}
@@ -419,9 +430,13 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
           <Info className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0 mt-0.5" />
           <div className="min-w-0 space-y-0.5">
             <div className="font-semibold text-[#0F172A] dark:text-white">
-              {isAr
-                ? `المصدر: Microsoft Power BI · ${activeDashboard.labelAr} · 928,384 سجل موثق`
-                : `Source: Microsoft Power BI · ${activeDashboard.labelEn} · 928,384 Verified Records`}
+              {isCitizenMode
+                ? isAr
+                  ? `المصدر: Microsoft Power BI · ${activeDashboard.labelAr} · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel})`
+                  : `Source: Microsoft Power BI · ${activeDashboard.labelEn} · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} Verified Records (${CITIZEN_2026_CORE.shortTotalLabel})`
+                : isAr
+                ? `المصدر: Microsoft Power BI · ${activeDashboard.labelAr} · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel})`
+                : `Source: Microsoft Power BI · ${activeDashboard.labelEn} · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} Verified Records (${CITIZEN_2026_CORE.shortTotalLabel})`}
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
               {isAr

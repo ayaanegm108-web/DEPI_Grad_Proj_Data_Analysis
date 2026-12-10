@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import { AppRole, Language, PageId, ThemeSettings } from '../types';
 import { useCityData } from '../context/CityDataContext';
+import {
+  buildCitizenLiveMetrics,
+  CITIZEN_2026_CORE,
+} from '../data/citizen2026Baseline';
 import { TRANSLATIONS, localizeSeverity, localizeStatus } from '../i18n';
 import { CityPulseLogo } from '../components/CityPulseLogo';
 import { ProximitySafetyRadarBanner } from '../components/ProximitySafetyRadarBanner';
@@ -110,15 +114,15 @@ const ROLE_CARDS: Array<{
     title: 'Data Researcher / Analyst',
     titleAr: 'باحث ومحلل بيانات',
     description:
-      'Inspect the 928,384 Verified Records NYC 311 schema, export clean CSV datasets, explore longitudinal trends, and query AI Copilot insights.',
+      'Inspect the 3,598,826 (3.60M) Verified Records NYC 311 schema, export clean CSV datasets, explore longitudinal trends, and query AI Copilot insights.',
     descriptionAr:
-      'استكشف مخطط 928,384 سجل موثق — أكثر من 900 ألف بلاغ، وصدّر بيانات CSV النظيفة، وحلّلها عبر المساعد الذكي.',
+      'استكشف مخطط 3,598,826 سجل موثق (3.60M)، وصدّر بيانات CSV النظيفة، وحلّلها عبر المساعد الذكي.',
     targetPage: 'analytics',
     cta: 'Enter as Researcher',
     ctaAr: 'الدخول كباحث بيانات',
     accentHex: '#10B981',
     highlights: [
-      '928,384 Verified Records NYC 311 Schema Explorer',
+      '3,598,826 (3.60M) Verified Records NYC 311 Schema Explorer',
       'One-Click Borough & Incident CSV Exports',
       'Longitudinal Trends & AI Copilot Insights',
     ],
@@ -187,6 +191,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   // Focused, fast Citizen Home view strictly for Citizen role
   if (activeRole === 'citizen') {
+    const citizenMetrics = buildCitizenLiveMetrics(metrics);
     const latestReports = tickets.slice(0, 6);
     const activeOpenCount = tickets.filter((tk) => tk.status !== 'Resolved').length;
 
@@ -241,7 +246,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             </div>
 
-            {/* 2. Quick City Status Summary (Live KPIs from CityDataContext) */}
+            {/* 2. Quick City Status Summary (Live 2026 Citizen Baseline) */}
             <div className="mt-8 pt-7 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
               <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D16]/70">
                 <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -250,13 +255,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="text-2xl sm:text-3xl font-bold font-mono-tabular text-[#0F172A] dark:text-white">
-                    {metrics.totalRequests.toLocaleString()}
+                    {citizenMetrics.totalRequests.toLocaleString()}
                   </span>
-                  {metrics.newlySubmittedCount > 0 && (
-                    <span className="text-[11px] font-mono-tabular font-semibold text-[#059669] dark:text-[#10B981]">
-                      +{metrics.newlySubmittedCount}
-                    </span>
-                  )}
+                  <span className="text-[11px] font-mono-tabular font-semibold text-[#059669] dark:text-[#10B981]">
+                    {CITIZEN_2026_CORE.shortTotalLabel}
+                  </span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                   {t.kpiTotalTicketsCaption}
@@ -268,8 +271,13 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <CheckCircle className="w-3.5 h-3.5 text-[#10B981]" />
                   <span>{t.kpiResolutionRate}</span>
                 </div>
-                <div className="mt-2 text-2xl sm:text-3xl font-bold font-mono-tabular text-[#059669] dark:text-[#10B981]">
-                  {metrics.resolutionRatePct.toFixed(1)}%
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl sm:text-3xl font-bold font-mono-tabular text-[#059669] dark:text-[#10B981]">
+                    {citizenMetrics.resolutionRatePct.toFixed(2)}%
+                  </span>
+                  <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
+                    {citizenMetrics.slaCompliancePct}% SLA
+                  </span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                   {t.kpiResolutionRateCaption}
@@ -282,10 +290,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <span>{t.kpiAvgWaitTime}</span>
                 </div>
                 <div className="mt-2 text-2xl sm:text-3xl font-bold font-mono-tabular text-[#0284C7] dark:text-[#38BDF8]">
-                  {metrics.avgWaitTimeHrs.toFixed(2)} {t.kpiHoursUnit}
+                  {citizenMetrics.avgWaitTimeHrs.toFixed(2)} {t.kpiHoursUnit}
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  {t.kpiAvgResolutionTimeCaption}
+                  {isAr
+                    ? `متوسط الإغلاق · الوسيط ${citizenMetrics.medianResolutionHrs.toFixed(2)} ساعة`
+                    : `Avg. time to close · Median ${citizenMetrics.medianResolutionHrs.toFixed(2)} hrs`}
                 </p>
               </div>
 
@@ -294,11 +304,18 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
                   <span>{t.kpiOpenReports}</span>
                 </div>
-                <div className="mt-2 text-2xl sm:text-3xl font-bold font-mono-tabular text-[#0F172A] dark:text-white">
-                  {activeOpenCount}
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl sm:text-3xl font-bold font-mono-tabular text-[#0F172A] dark:text-white">
+                    {citizenMetrics.openBacklogPct.toFixed(1)}%
+                  </span>
+                  <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
+                    ({activeOpenCount} {isAr ? 'مباشر' : 'live'})
+                  </span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  {t.kpiOpenReportsCaption}
+                  {isAr
+                    ? `${citizenMetrics.openRequests.toLocaleString()} بلاغ مفتوح ضمن نطاق 2026`
+                    : `${citizenMetrics.openRequests.toLocaleString()} open backlog tickets in 2026 scope`}
                 </p>
               </div>
             </div>
@@ -425,7 +442,11 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="max-w-[1200px] mx-auto px-4 sm:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
             <div className="flex items-center gap-2.5">
               <CityPulseLogo className="h-6 w-auto shrink-0" showGlow={false} />
-              <span>{t.footerNotice}</span>
+              <span>
+                {isAr
+                  ? `نبض المدينة للاستخبارات البلدية · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel}) · نسخة أحياء نيويورك الخمسة`
+                  : `City Pulse Municipal Intelligence · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} Verified Records (${CITIZEN_2026_CORE.shortTotalLabel}) · Five-Borough Edition`}
+              </span>
             </div>
             <div className="flex flex-wrap items-center gap-6">
               <button

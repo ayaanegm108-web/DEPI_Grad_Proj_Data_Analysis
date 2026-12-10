@@ -127,66 +127,66 @@ export interface SheetSyncResult {
   timestamp: string;
 }
 
-// Synchronized with live City Pulse Power BI warehouse (928,384 Verified Records)
+// Synchronized with live City Pulse 2026 Power BI warehouse (3,598,826 Verified Records / 3.60M)
 export const CORE_POWERBI_METRICS: CoreDatasetMetrics = {
-  totalRequests: 928384,
-  resolutionRatePct: 96.2,
-  avgWaitTimeHrs: 178.75,
-  closedRequests: 893105,
-  activeOpenRequests: 35279,
+  totalRequests: 3598826,
+  resolutionRatePct: 93.86,
+  avgWaitTimeHrs: 140.27,
+  closedRequests: 3377859,
+  activeOpenRequests: 220967,
 };
 
-// Five-borough breakdown synchronized with Power BI Overview page
+// Five-borough breakdown synchronized with 2026 Power BI Overview page (Sum = 3,598,826)
 export const BOROUGH_POWERBI_BASELINE: Record<BoroughId, BoroughBaselineStat> = {
   brooklyn: {
     id: 'brooklyn',
     name: 'Brooklyn',
     nameAr: 'بروكلين',
     code: 'BK',
-    totalRequests: 232530,
-    resolutionRatePct: 96.5,
-    avgWaitTimeHrs: 174.2,
-    openTickets: 8139,
+    totalRequests: 1122834,
+    resolutionRatePct: 94.1,
+    avgWaitTimeHrs: 137.8,
+    openTickets: 66247,
   },
   queens: {
     id: 'queens',
     name: 'Queens',
     nameAr: 'كوينز',
     code: 'QN',
-    totalRequests: 218290,
-    resolutionRatePct: 96.1,
-    avgWaitTimeHrs: 181.5,
-    openTickets: 8513,
+    totalRequests: 914102,
+    resolutionRatePct: 93.65,
+    avgWaitTimeHrs: 145.9,
+    openTickets: 58045,
   },
   manhattan: {
     id: 'manhattan',
     name: 'Manhattan',
     nameAr: 'مانهاتن',
     code: 'MN',
-    totalRequests: 187870,
-    resolutionRatePct: 96.8,
-    avgWaitTimeHrs: 149.8,
-    openTickets: 6012,
+    totalRequests: 665783,
+    resolutionRatePct: 94.7,
+    avgWaitTimeHrs: 118.6,
+    openTickets: 35286,
   },
   bronx: {
     id: 'bronx',
     name: 'The Bronx',
     nameAr: 'برونكس',
     code: 'BX',
-    totalRequests: 176040,
-    resolutionRatePct: 95.4,
-    avgWaitTimeHrs: 189.4,
-    openTickets: 8098,
+    totalRequests: 734160,
+    resolutionRatePct: 92.6,
+    avgWaitTimeHrs: 162.4,
+    openTickets: 54328,
   },
   staten_island: {
     id: 'staten_island',
     name: 'Staten Island',
     nameAr: 'جزيرة ستاتن',
     code: 'SI',
-    totalRequests: 52980,
-    resolutionRatePct: 97.1,
-    avgWaitTimeHrs: 161.2,
-    openTickets: 1536,
+    totalRequests: 161947,
+    resolutionRatePct: 95.64,
+    avgWaitTimeHrs: 114.4,
+    openTickets: 7061,
   },
 };
 
@@ -411,13 +411,13 @@ export const TOP_ISSUE_CATEGORIES: TopIssueCategoryStat[] = [
 ];
 
 export const TICKET_STATUS_BASELINE: TicketStatusStat[] = [
-  { status: 'Closed', statusAr: 'مغلق', percentage: 94.69, count: 879087 },
-  { status: 'Open', statusAr: 'مفتوح', percentage: 3.8, count: 35279 },
-  { status: 'In Progress', statusAr: 'قيد التنفيذ', percentage: 1.51, count: 14018 },
+  { status: 'Closed', statusAr: 'مغلق', percentage: 93.86, count: 3377859 },
+  { status: 'Open', statusAr: 'مفتوح', percentage: 4.3, count: 154750 },
+  { status: 'In Progress', statusAr: 'قيد التنفيذ', percentage: 1.84, count: 66217 },
 ];
 
 export const DEFAULT_POWERBI_SYNC_TEMPLATE: PowerBiStatsOverridePayload = {
-  sourceLabel: 'NYC 311 Power BI Warehouse (Refreshed)',
+  sourceLabel: 'NYC 311 Power BI Warehouse (2026 Baseline · 3.60M)',
   totalRequests: CORE_POWERBI_METRICS.totalRequests,
   resolutionRatePct: CORE_POWERBI_METRICS.resolutionRatePct,
   avgWaitTimeHrs: CORE_POWERBI_METRICS.avgWaitTimeHrs,

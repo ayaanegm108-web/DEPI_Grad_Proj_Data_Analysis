@@ -31,6 +31,11 @@ import {
 import { BOROUGH_DATA } from '../data/nycData';
 import { DEFAULT_POWERBI_SYNC_TEMPLATE } from '../data/cityPulseData';
 import {
+  buildOfficialLiveMetrics,
+  DEFAULT_OFFICIAL_2026_SYNC_TEMPLATE,
+  OFFICIAL_2026_CORE,
+} from '../data/official2026Baseline';
+import {
   inferBoroughFromNycAddress,
   isValidFiveDigitZip,
   NYC_DEMO_LOCATIONS,
@@ -123,13 +128,35 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
     message: string;
   } | null>(null);
   const [testingWebhook, setTestingWebhook] = useState(false);
+  const officialMetrics = buildOfficialLiveMetrics(metrics, statsOverride);
   const [statsJsonDraft, setStatsJsonDraft] = useState<string>(() =>
-    JSON.stringify(statsOverride ?? DEFAULT_POWERBI_SYNC_TEMPLATE, null, 2)
+    JSON.stringify(
+      statsOverride ??
+        (isOfficial
+          ? DEFAULT_OFFICIAL_2026_SYNC_TEMPLATE
+          : DEFAULT_POWERBI_SYNC_TEMPLATE),
+      null,
+      2
+    )
   );
   const [statsSyncFeedback, setStatsSyncFeedback] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!statsOverride) {
+      setStatsJsonDraft(
+        JSON.stringify(
+          isOfficial
+            ? DEFAULT_OFFICIAL_2026_SYNC_TEMPLATE
+            : DEFAULT_POWERBI_SYNC_TEMPLATE,
+          null,
+          2
+        )
+      );
+    }
+  }, [isOfficial, statsOverride]);
 
   // Cycle realistic NYC placeholders (defaults to Corona Queens 11368 -> cycles with Bronx 10451)
   useEffect(() => {
@@ -447,8 +474,8 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                   </div>
                   <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                     {isAr
-                      ? `ثنائي اللغة (عربي/إنجليزي) ومربوط ببيانات ${metrics.totalRequests.toLocaleString()} سجل 311 وخرائط Google`
-                      : `Bilingual EN/AR · Live ${metrics.totalRequests.toLocaleString()} NYC 311 telemetry & Google Maps Grounding`}
+                      ? `ثنائي اللغة (عربي/إنجليزي) ومربوط ببيانات ${officialMetrics.totalRequests.toLocaleString()} سجل 311 (${OFFICIAL_2026_CORE.shortTotalCompact}) وخرائط Google`
+                      : `Bilingual EN/AR · Live ${officialMetrics.totalRequests.toLocaleString()} (${OFFICIAL_2026_CORE.shortTotalCompact}) NYC 311 telemetry & Google Maps Grounding`}
                   </div>
                 </button>
                 <button
@@ -575,7 +602,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 <div>
                   {isAr ? 'الأساس النشط:' : 'Active Baseline:'}{' '}
                   <strong className="text-[#10B981]">
-                    {metrics.baselineTotalRequests.toLocaleString()}
+                    {officialMetrics.baselineTotalRequests.toLocaleString()}
                   </strong>
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -584,8 +611,8 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                       ? `آخر مزامنة: ${statsLastSyncedAt}`
                       : `Synced: ${statsLastSyncedAt}`
                     : isAr
-                    ? 'مستودع 928,384 سجل موثق (الافتراضي)'
-                    : '928,384 Verified Records (Default)'}
+                    ? `مستودع ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} سجل (${OFFICIAL_2026_CORE.shortTotalCompact} · إغلاق ${OFFICIAL_2026_CORE.resolutionRatePct}% · متوسط ${OFFICIAL_2026_CORE.avgResolutionHrs} س)`
+                    : `${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} Verified Records (${OFFICIAL_2026_CORE.shortTotalCompact} · ${OFFICIAL_2026_CORE.resolutionRatePct}% Closure · ${OFFICIAL_2026_CORE.avgResolutionHrs}h Avg)`}
                 </div>
               </div>
             </div>
@@ -625,13 +652,13 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 type="button"
                 onClick={() => {
                   const blob = new Blob(
-                    [JSON.stringify(DEFAULT_POWERBI_SYNC_TEMPLATE, null, 2)],
+                    [JSON.stringify(DEFAULT_OFFICIAL_2026_SYNC_TEMPLATE, null, 2)],
                     { type: 'application/json;charset=utf-8' }
                   );
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
                   a.href = url;
-                  a.download = 'city-pulse-powerbi-stats-template.json';
+                  a.download = 'city-pulse-powerbi-2026-stats-template.json';
                   document.body.appendChild(a);
                   a.click();
                   document.body.removeChild(a);
@@ -649,19 +676,23 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                   onClick={() => {
                     resetPowerBiStats();
                     setStatsJsonDraft(
-                      JSON.stringify(DEFAULT_POWERBI_SYNC_TEMPLATE, null, 2)
+                      JSON.stringify(DEFAULT_OFFICIAL_2026_SYNC_TEMPLATE, null, 2)
                     );
                     setStatsSyncFeedback({
                       ok: true,
                       message: isAr
-                        ? 'تمت استعادة مستودع البيانات الافتراضي (928,384 سجل موثق).'
-                        : 'Restored default 928,384 Verified Records Power BI warehouse baseline.',
+                        ? `تمت استعادة مستودع بيانات 2026 الافتراضي (${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} سجل موثق · ${OFFICIAL_2026_CORE.resolutionRatePct}% إغلاق · ${OFFICIAL_2026_CORE.avgResolutionHrs} ساعة).`
+                        : `Restored default 2026 warehouse baseline (${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} records · ${OFFICIAL_2026_CORE.resolutionRatePct}% closure · ${OFFICIAL_2026_CORE.avgResolutionHrs}h avg).`,
                     });
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'استعادة 928,384 الافتراضي' : 'Reset to 928,384 Default'}</span>
+                  <span>
+                    {isAr
+                      ? `استعادة ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} الافتراضي`
+                      : `Reset to ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} Default`}
+                  </span>
                 </button>
               )}
             </div>

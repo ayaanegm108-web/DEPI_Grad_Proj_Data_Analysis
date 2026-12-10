@@ -19,6 +19,21 @@ import {
 import { AppRole, BoroughId, CivicTicket, Language } from '../types';
 import { useCityData } from '../context/CityDataContext';
 import {
+  buildCitizenLiveBoroughs,
+  buildCitizenLiveMetrics,
+  CITIZEN_2026_BOROUGHS,
+  CITIZEN_2026_CORE,
+  CITIZEN_2026_PEAK_ALL,
+} from '../data/citizen2026Baseline';
+import {
+  buildOfficialLiveBoroughs,
+  buildOfficialLiveMetrics,
+  OFFICIAL_2026_AGENCIES,
+  OFFICIAL_2026_BOROUGHS,
+  OFFICIAL_2026_CORE,
+  OFFICIAL_2026_SECTORS,
+} from '../data/official2026Baseline';
+import {
   DEFAULT_CITY_PULSE_POWERBI_URL,
   LivePowerBiEmbed,
 } from '../components/LivePowerBiEmbed';
@@ -35,7 +50,7 @@ type StakeholderTab = 'executive' | 'dispatch' | 'equity' | 'forecast';
 
 const PBI_STORAGE_KEY = 'citypulse_pbi_embed_url_v1';
 
-// Exact Power BI Verified Borough Counts (Total = 928,384)
+// Exact Power BI Verified 2026 Borough Counts (Researcher 2026 Total = 3,598,826)
 const PBI_BOROUGH_STATS: Record<
   BoroughId,
   {
@@ -47,39 +62,39 @@ const PBI_BOROUGH_STATS: Record<
   }
 > = {
   brooklyn: {
-    records: 232530,
-    sharePct: '25.1%',
-    slaPct: 56.4,
-    resolutionPct: 96.5,
-    medianHrs: 13.8,
+    records: 1122835,
+    sharePct: '31.2%',
+    slaPct: 61.4,
+    resolutionPct: 94.1,
+    medianHrs: 7.15,
   },
   queens: {
-    records: 218290,
-    sharePct: '23.5%',
-    slaPct: 55.1,
-    resolutionPct: 96.1,
-    medianHrs: 14.5,
+    records: 914102,
+    sharePct: '25.4%',
+    slaPct: 59.8,
+    resolutionPct: 93.65,
+    medianHrs: 7.6,
   },
   manhattan: {
-    records: 187870,
-    sharePct: '20.2%',
-    slaPct: 57.2,
-    resolutionPct: 96.8,
-    medianHrs: 12.9,
+    records: 698172,
+    sharePct: '19.4%',
+    slaPct: 64.2,
+    resolutionPct: 94.7,
+    medianHrs: 6.1,
   },
   bronx: {
-    records: 176040,
-    sharePct: '19.0%',
-    slaPct: 51.8,
-    resolutionPct: 95.4,
-    medianHrs: 16.4,
+    records: 712568,
+    sharePct: '19.8%',
+    slaPct: 55.4,
+    resolutionPct: 92.6,
+    medianHrs: 8.65,
   },
   staten_island: {
-    records: 52980,
-    sharePct: '5.7%',
-    slaPct: 58.9,
-    resolutionPct: 97.1,
-    medianHrs: 11.6,
+    records: 151149,
+    sharePct: '4.2%',
+    slaPct: 66.1,
+    resolutionPct: 95.64,
+    medianHrs: 5.9,
   },
 };
 
@@ -95,16 +110,16 @@ const STAKEHOLDER_TABS: Array<{
     id: 'executive',
     label: 'Executive Overview',
     labelAr: 'الملخص التنفيذي',
-    subtitle: 'Official Page 1 · Citywide 311 volume (928,384), 96.2% resolution & 54.8% SLA',
-    subtitleAr: 'الصفحة التنفيذية 1 · إجمالي البلاغات (928,384)، معدل الحل 96.2% والالتزام بمستوى الخدمة SLA',
+    subtitle: 'Official Page 1 · Citywide 311 volume (3,598,826 / 3.60M), 93.86% closure & 60.5% SLA',
+    subtitleAr: 'الصفحة التنفيذية 1 · إجمالي البلاغات (3,598,826 / 3.60M)، معدل الإغلاق 93.86% والالتزام بـ SLA 60.5%',
     tier: 'official',
   },
   {
     id: 'dispatch',
     label: 'Agency & SLA Performance',
     labelAr: 'أداء الجهات ومستوى الخدمة SLA',
-    subtitle: 'Official Page 2 · Agency leaderboard, 85% SLA target vs. 54.8% actual, and overdue queue',
-    subtitleAr: 'الصفحة التنفيذية 2 · مقارنة أداء الجهات، هدف 85% SLA، والبلاغات المتأخرة',
+    subtitle: 'Official Page 2 · Agency leaderboard, 85.0% SLA target vs. 60.5% actual (-24.5%), and 6.1% open backlog',
+    subtitleAr: 'الصفحة التنفيذية 2 · مقارنة أداء الجهات، هدف 85.0% SLA مقابل 60.5% فعلي، والمتراكم المفتوح 6.1%',
     tier: 'official',
   },
   {
@@ -134,6 +149,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
   const {
     boroughs: liveBoroughs,
     metrics: liveMetrics,
+    statsOverride,
     topIssues,
     peakHours,
   } = useCityData();
@@ -275,48 +291,174 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
     );
   }, [liveBoroughs, boroughFilter]);
 
+  const citizenMetrics = useMemo(
+    () => buildCitizenLiveMetrics(liveMetrics),
+    [liveMetrics]
+  );
+  const citizenBoroughs = useMemo(
+    () => buildCitizenLiveBoroughs(liveBoroughs),
+    [liveBoroughs]
+  );
+  const selectedCitizenBorough =
+    boroughFilter === 'all'
+      ? null
+      : citizenBoroughs.find((b) => b.id === boroughFilter) ?? null;
+  const selectedCitizenStat =
+    boroughFilter === 'all' ? null : CITIZEN_2026_BOROUGHS[boroughFilter];
+
+  const citizenScopedRecords = selectedCitizenBorough
+    ? selectedCitizenBorough.totalRequests
+    : citizenMetrics.totalRequests;
+  const citizenScopedResolutionRate = selectedCitizenBorough
+    ? selectedCitizenBorough.resolutionRatePct.toFixed(2)
+    : citizenMetrics.resolutionRatePct.toFixed(2);
+  const citizenScopedEquity = selectedCitizenBorough
+    ? selectedCitizenBorough.equityIndex.toFixed(1)
+    : (
+        citizenBoroughs.reduce((s, b) => s + b.equityIndex, 0) /
+        Math.max(1, citizenBoroughs.length)
+      ).toFixed(1);
+  const citizenPeakWindow = selectedCitizenStat
+    ? isAr
+      ? selectedCitizenStat.peakWindowAr
+      : selectedCitizenStat.peakWindow
+    : isAr
+    ? CITIZEN_2026_PEAK_ALL.peakWindowAr
+    : CITIZEN_2026_PEAK_ALL.peakWindow;
+  const citizenQuietestWindow = selectedCitizenStat
+    ? isAr
+      ? selectedCitizenStat.quietestWindowAr
+      : selectedCitizenStat.quietestWindow
+    : isAr
+    ? CITIZEN_2026_PEAK_ALL.quietestWindowAr
+    : CITIZEN_2026_PEAK_ALL.quietestWindow;
+
   const activeTabMeta = STAKEHOLDER_TABS.find((t) => t.id === activeTab)!;
 
-  // Exact Power BI Synchronized Metrics
-  const scopedRecords =
-    boroughFilter === 'all' && timeframe === 'ytd'
-      ? 928384
+  const officialMetrics = useMemo(
+    () => buildOfficialLiveMetrics(liveMetrics, statsOverride),
+    [liveMetrics, statsOverride]
+  );
+  const officialBoroughs = useMemo(
+    () => buildOfficialLiveBoroughs(liveBoroughs, statsOverride),
+    [liveBoroughs, statsOverride]
+  );
+  const officialFilteredBoroughs = useMemo(() => {
+    return officialBoroughs.filter((b) =>
+      boroughFilter === 'all' ? true : b.id === boroughFilter
+    );
+  }, [officialBoroughs, boroughFilter]);
+
+  const officialTabSubtitle = useMemo(() => {
+    switch (activeTab) {
+      case 'executive':
+        return isAr
+          ? `الصفحة التنفيذية 1 · إجمالي البلاغات (${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} / ${OFFICIAL_2026_CORE.shortTotalM})، معدل الإغلاق ${OFFICIAL_2026_CORE.resolutionRatePct}% والالتزام بـ SLA ${OFFICIAL_2026_CORE.slaCompliancePct}%`
+          : `Official Page 1 · Citywide 311 volume (${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} / ${OFFICIAL_2026_CORE.shortTotalM}), ${OFFICIAL_2026_CORE.resolutionRatePct}% closure & ${OFFICIAL_2026_CORE.slaCompliancePct}% SLA vs ${OFFICIAL_2026_CORE.slaTargetPct.toFixed(1)}% target`;
+      case 'dispatch':
+        return isAr
+          ? `الصفحة التنفيذية 2 · أداء الجهات (NYPD 1.56M · HPD 0.75M)، التزام SLA ${OFFICIAL_2026_CORE.slaCompliancePct}% مقابل هدف 85.0% (فجوة ${OFFICIAL_2026_CORE.slaShortfallPct}%) والمتراكم ${OFFICIAL_2026_CORE.openBacklogPct}%`
+          : `Official Page 2 · Agency leaderboard (NYPD 1.56M · HPD 0.75M), ${OFFICIAL_2026_CORE.slaCompliancePct}% SLA vs 85.0% target (${OFFICIAL_2026_CORE.slaShortfallPct}% shortfall) & ${OFFICIAL_2026_CORE.openBacklogPct}% open backlog`;
+      case 'forecast':
+        return isAr
+          ? 'الصفحة التنفيذية 3 · 4 قطاعات خدمة (الطرق 45.2% · الإسكان 32.8% · الصحة 13.7% · المياه 8.4%) وقناة ONLINE 1.80M (50%)'
+          : 'Official Page 3 · 4 service sectors (Roads 45.2% · Housing 32.8% · Health 13.7% · Water 8.4%) & ONLINE channel 1.80M (50%)';
+      case 'equity':
+      default:
+        return isAr
+          ? `صفحة الشفافية العامة · مؤشر العدالة الجغرافية عبر ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} (${OFFICIAL_2026_CORE.shortTotalCompact}) سجل وتوزيع الأحياء (بروكلين 31.2% · كوينز 25.4%)`
+          : `Public Transparency Page · Geographic Equity Index parity across ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} (${OFFICIAL_2026_CORE.shortTotalCompact}) records (Brooklyn 31.2% · Queens 25.4%)`;
+    }
+  }, [activeTab, isAr]);
+
+  // Exact Power BI Synchronized Metrics (Unified 2026 3,598,826 Baseline)
+  const scopedRecords = isOfficial
+    ? boroughFilter === 'all' && timeframe === 'ytd'
+      ? officialMetrics.totalRequests
       : Math.round(
-          filteredBoroughs.reduce(
-            (s, b) => s + (PBI_BOROUGH_STATS[b.id]?.records ?? b.totalRequests),
-            0
-          ) * scaleMultiplier
-        );
+          officialFilteredBoroughs.reduce((s, b) => s + b.totalRequests, 0) *
+            scaleMultiplier
+        )
+    : boroughFilter === 'all' && timeframe === 'ytd'
+    ? OFFICIAL_2026_CORE.totalRequests
+    : Math.round(
+        filteredBoroughs.reduce(
+          (s, b) => s + (PBI_BOROUGH_STATS[b.id]?.records ?? b.totalRequests),
+          0
+        ) * scaleMultiplier
+      );
 
-  const scopedResolutionRate =
-    boroughFilter === 'all'
-      ? '96.2'
+  const scopedResolutionRate = isOfficial
+    ? boroughFilter === 'all'
+      ? officialMetrics.resolutionRatePct.toFixed(2)
       : (
-          filteredBoroughs.reduce(
-            (s, b) => s + (PBI_BOROUGH_STATS[b.id]?.resolutionPct ?? b.resolutionRatePct),
-            0
-          ) / Math.max(1, filteredBoroughs.length)
-        ).toFixed(1);
+          officialFilteredBoroughs.reduce((s, b) => s + b.resolutionRatePct, 0) /
+          Math.max(1, officialFilteredBoroughs.length)
+        ).toFixed(2)
+    : boroughFilter === 'all'
+    ? OFFICIAL_2026_CORE.resolutionRatePct.toFixed(2)
+    : (
+        filteredBoroughs.reduce(
+          (s, b) => s + (PBI_BOROUGH_STATS[b.id]?.resolutionPct ?? b.resolutionRatePct),
+          0
+        ) / Math.max(1, filteredBoroughs.length)
+      ).toFixed(2);
 
-  const scopedMedianHrs =
-    boroughFilter === 'all'
-      ? '14.70'
+  const scopedAvgResolutionHrs = isOfficial
+    ? boroughFilter === 'all'
+      ? officialMetrics.avgWaitTimeHrs.toFixed(2)
       : (
-          filteredBoroughs.reduce(
-            (s, b) => s + (PBI_BOROUGH_STATS[b.id]?.medianHrs ?? b.avgResolutionHours),
-            0
-          ) / Math.max(1, filteredBoroughs.length)
-        ).toFixed(2);
+          officialFilteredBoroughs.reduce((s, b) => s + b.avgWaitTimeHrs, 0) /
+          Math.max(1, officialFilteredBoroughs.length)
+        ).toFixed(2)
+    : OFFICIAL_2026_CORE.avgResolutionHrs.toFixed(2);
 
-  const scopedSlaPct =
-    boroughFilter === 'all'
-      ? '54.8'
+  const scopedMedianHrs = isOfficial
+    ? boroughFilter === 'all'
+      ? OFFICIAL_2026_CORE.medianResolutionHrs.toFixed(2)
       : (
-          filteredBoroughs.reduce(
-            (s, b) => s + (PBI_BOROUGH_STATS[b.id]?.slaPct ?? 54.8),
-            0
-          ) / Math.max(1, filteredBoroughs.length)
-        ).toFixed(1);
+          officialFilteredBoroughs.reduce((s, b) => s + b.medianResolutionHrs, 0) /
+          Math.max(1, officialFilteredBoroughs.length)
+        ).toFixed(2)
+    : boroughFilter === 'all'
+    ? OFFICIAL_2026_CORE.medianResolutionHrs.toFixed(2)
+    : (
+        filteredBoroughs.reduce(
+          (s, b) => s + (PBI_BOROUGH_STATS[b.id]?.medianHrs ?? b.avgResolutionHours),
+          0
+        ) / Math.max(1, filteredBoroughs.length)
+      ).toFixed(2);
+
+  const scopedSlaPct = isOfficial
+    ? boroughFilter === 'all'
+      ? OFFICIAL_2026_CORE.slaCompliancePct.toFixed(1)
+      : (
+          officialFilteredBoroughs.reduce((s, b) => s + b.slaCompliancePct, 0) /
+          Math.max(1, officialFilteredBoroughs.length)
+        ).toFixed(1)
+    : boroughFilter === 'all'
+    ? OFFICIAL_2026_CORE.slaCompliancePct.toFixed(1)
+    : (
+        filteredBoroughs.reduce(
+          (s, b) => s + (PBI_BOROUGH_STATS[b.id]?.slaPct ?? OFFICIAL_2026_CORE.slaCompliancePct),
+          0
+        ) / Math.max(1, filteredBoroughs.length)
+      ).toFixed(1);
+
+  const scopedOpenBacklogPct = isOfficial
+    ? boroughFilter === 'all'
+      ? officialMetrics.openBacklogPct.toFixed(1)
+      : (
+          officialFilteredBoroughs.reduce((s, b) => s + b.openBacklogPct, 0) /
+          Math.max(1, officialFilteredBoroughs.length)
+        ).toFixed(1)
+    : OFFICIAL_2026_CORE.openBacklogPct.toFixed(1);
+
+  const scopedOpenTickets = isOfficial
+    ? boroughFilter === 'all'
+      ? officialMetrics.openRequests
+      : officialFilteredBoroughs.reduce((s, b) => s + b.openTickets, 0)
+    : OFFICIAL_2026_CORE.openRequests;
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 space-y-6">
@@ -328,11 +470,11 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               ? t.analyticsCitizenSubtitle
               : isResearcher
               ? isAr
-                ? 'ملخص تحليلات البيانات المفتوحة · 928,384 سجل موثق — أكثر من 900 ألف بلاغ'
-                : 'Open Data Analytical Summary · 928,384 Verified Records'
+                ? 'ملخص تحليلات بيانات 2026 المفتوحة · 3,598,826 سجل موثق (3.60M) · إغلاق 93.86% · SLA 60.5% (الهدف 85.0%)'
+                : '2026 Open Data Analytical Summary · 3,598,826 (3.60M) Verified 2026 Records · 93.86% Closure · 60.5% SLA (85.0% Target)'
               : isAr
-              ? 'مركز تحليلات Power BI التنفيذي · 928,384 سجل موثق — لوحات المسؤولين الكاملة'
-              : 'Executive Power BI Hub · 928,384 Verified Records · Full Official Dashboards'}
+              ? `مركز تحليلات Power BI التنفيذي · ${officialMetrics.totalRequests.toLocaleString()} سجل موثق (${OFFICIAL_2026_CORE.shortTotalM}) — لوحات المسؤولين الكاملة`
+              : `Executive Power BI Hub · ${officialMetrics.totalRequests.toLocaleString()} Verified Records (${OFFICIAL_2026_CORE.shortTotalM}) · Full Official Dashboards`}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
             {isOfficial
@@ -344,15 +486,15 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
           <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
             {isCitizen
               ? isAr
-                ? 'استعرض تقارير Power BI العامة المتزامنة مع 928,384 سجل موثق أو انتقل إلى الملخص المدمج للأحياء.'
-                : 'Explore public Power BI dashboards synced to 928,384 verified NYC 311 records, or switch to the built-in neighborhood summary.'
+                ? `استعرض تقارير Power BI العامة المتزامنة مع ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel}) أو انتقل إلى الملخص المدمج للأحياء.`
+                : `Explore public Power BI dashboards synced to ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} (${CITIZEN_2026_CORE.shortTotalLabel}) verified NYC 311 records, or switch to the built-in neighborhood summary.`
               : isOfficial
               ? isAr
                 ? 'وصول كامل لجميع لوحات Power BI التنفيذية والعامة لمراقبة أداء الجهات ومستوى الخدمة SLA والاتجاهات الزمنية.'
                 : 'Full access to all 4 Power BI dashboards tracking agency SLA compliance, resolution trends, and live citizen intake.'
               : isAr
-              ? 'استكشف مؤشرات البيانات المفتوحة وتوزيع البلاغات والاتجاهات الزمنية عبر أحياء نيويورك الخمسة.'
-              : 'Review open-data analytics, resolution benchmarks, and temporal trends across all five NYC boroughs.'}
+              ? 'استكشف نموذج 2026 الموثق (3.60M / 3,598,826 سجل): متوسط الإغلاق 140.27 ساعة مقابل الوسيط 7.32 ساعة، التزام SLA بنسبة 60.5% (هدف 85.0%) ومعدل إغلاق 93.86%.'
+              : 'Explore the 3.60M (3,598,826) Verified 2026 Records benchmark: 140.27 hrs Average Resolution vs. 7.32 hrs Median Resolution, 60.5% SLA Compliance (85.0% target), and 93.86% Closure Rate.'}
           </p>
         </div>
 
@@ -437,11 +579,17 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono-tabular">
-                  22.8M+ NYC 311 → منظومة الشكاوى الحكومية الموحدة
+                  {isResearcher
+                    ? '3.60M (3,598,826) NYC 311 (2026) → منظومة الشكاوى الحكومية الموحدة'
+                    : '22.8M+ NYC 311 → منظومة الشكاوى الحكومية الموحدة'}
                 </span>
               </div>
               <h2 className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
-                {isAr
+                {isResearcher
+                  ? isAr
+                    ? 'معيار 3.60M (3,598,826) سجل موثق لعام 2026 جاهز للنشر الفوري على منظومة الشكاوى الحكومية الموحدة في مصر'
+                    : '3.60M (3,598,826) Verified 2026 Records Pipeline Engineered for Immediate Deployment on Egyptian Municipal Portals'
+                  : isAr
                   ? 'بنية معالجة 22.8+ مليون سجل بلدي جاهزة للنشر الفوري على منظومة الشكاوى الحكومية الموحدة في مصر'
                   : '22.8M+ NYC 311 Pipeline Engineered for Immediate Deployment on Egyptian Municipal Portals'}
               </h2>
@@ -474,15 +622,27 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               <div className="flex items-center gap-2 font-semibold text-[#0F172A] dark:text-white">
                 <Layers className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
                 <span>
-                  {isAr
+                  {isResearcher
+                    ? isAr
+                      ? 'معيار 3.60M (3,598,826) سجل موثق لعام 2026'
+                      : '3.60M (3,598,826) Verified 2026 Records'
+                    : isAr
                     ? 'معالجة 22.8+ مليون سجل NYC 311'
                     : '22.8M+ Record Benchmark Pipeline'}
                 </span>
               </div>
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                {isAr
-                  ? 'يُنظّم خط البيانات أكثر من 22.8 مليون سجل من NYC 311 إلى 928,384 سجل موثق عبر 4 قطاعات رئيسية لإثبات كفاءة النموذج على نطاق المدن الكبرى.'
-                  : 'Distills 22.8M+ raw NYC 311 municipal records into 928,384 Verified Records across 4 core sectors proving megacity ingestion scale.'}
+                {isCitizen
+                  ? isAr
+                    ? `يُنظّم خط البيانات أكثر من 22.8 مليون سجل من NYC 311 إلى ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel}) عبر 4 قطاعات رئيسية لإثبات كفاءة النموذج على نطاق المدن الكبرى.`
+                    : `Distills 22.8M+ raw NYC 311 municipal records into ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} (${CITIZEN_2026_CORE.shortTotalLabel}) Verified Records across 4 core sectors proving megacity ingestion scale.`
+                  : isOfficial
+                  ? isAr
+                    ? `يُنظّم خط البيانات أكثر من 22.8 مليون سجل من NYC 311 إلى ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${OFFICIAL_2026_CORE.shortTotalM}) عبر 4 قطاعات رئيسية (الطرق 45.2% · الإسكان 32.8% · الصحة 13.7% · المياه 8.4%) لإثبات كفاءة النموذج على نطاق المدن الكبرى.`
+                    : `Distills 22.8M+ raw NYC 311 municipal records into ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} (${OFFICIAL_2026_CORE.shortTotalM}) Verified Records across 4 core sectors (Roads 45.2% · Housing 32.8% · Health 13.7% · Water 8.4%) proving megacity ingestion scale.`
+                  : isAr
+                  ? 'نموذج عام 2026 فقط يضم 3,598,826 (3.60M) سجل موثق عبر 4 قطاعات (الطرق 45.2% · الإسكان 32.8% · الصحة 13.7% · المياه 8.4%)، بمعدل إغلاق 93.86%، التزام SLA بنسبة 60.5% (الهدف 85.0%)، ومتوسط إغلاق 140.27 ساعة مقابل الوسيط 7.32 ساعة.'
+                  : 'Calendar-year 2026 benchmark of 3.60M (3,598,826) Verified 2026 Records across 4 Service Sectors (Roads 45.2% · Housing 32.8% · Health 13.7% · Water 8.4%) with 93.86% Closure Rate, 60.5% SLA Compliance (85.0% target), and 140.27 hrs Average vs. 7.32 hrs Median Resolution.'}
               </p>
             </div>
 
@@ -664,14 +824,14 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>
                   {isAr
-                    ? 'ملخص الأحياء المباشر للمواطنين · 928,384 سجل موثق'
-                    : 'Citizen Neighborhood Live Summary · 928,384 Verified Records'}
+                    ? `ملخص الأحياء المباشر للمواطنين · ${citizenMetrics.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel})`
+                    : `Citizen Neighborhood Live Summary · ${citizenMetrics.totalRequests.toLocaleString()} Verified Records (${CITIZEN_2026_CORE.shortTotalLabel})`}
                 </span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
                 {isAr
-                  ? 'مؤشرات الشفافية ومعدلات الاستجابة على مستوى الأحياء للمواطنين.'
-                  : 'Public neighborhood-level live summary stats for NYC residents.'}
+                  ? `ملخص شفافية مباشر على مستوى الأحياء · التزام SLA ${CITIZEN_2026_CORE.slaCompliancePct}% · إغلاق ${CITIZEN_2026_CORE.resolutionRatePct}% · متراكم مفتوح ${CITIZEN_2026_CORE.openBacklogPct}% · متوسط ${CITIZEN_2026_CORE.avgResolutionHrs} ساعة / وسيط ${CITIZEN_2026_CORE.medianResolutionHrs} ساعة.`
+                  : `Public neighborhood-level live summary · ${CITIZEN_2026_CORE.slaCompliancePct}% SLA · ${CITIZEN_2026_CORE.resolutionRatePct}% Closure · ${CITIZEN_2026_CORE.openBacklogPct}% Open Backlog · ${CITIZEN_2026_CORE.avgResolutionHrs}h Avg / ${CITIZEN_2026_CORE.medianResolutionHrs}h Median.`}
               </p>
             </div>
 
@@ -688,7 +848,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                 >
                   {isAr ? 'جميع الأحياء (5)' : 'All 5 Boroughs'}
                 </button>
-                {liveBoroughs.map((b) => (
+                {citizenBoroughs.map((b) => (
                   <button
                     key={b.id}
                     type="button"
@@ -718,37 +878,50 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <MetricTile
               label={isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
-              value={scopedRecords.toLocaleString()}
+              value={citizenScopedRecords.toLocaleString()}
               note={
-                isAr
-                  ? 'إجمالي بلاغات 311 المسجّلة في النطاق المحدد'
-                  : 'Total logged 311 service tickets in scope'
+                selectedCitizenBorough && selectedCitizenStat
+                  ? isAr
+                    ? `${selectedCitizenStat.sharePct} من الإجمالي · ${selectedCitizenBorough.openTickets.toLocaleString()} مفتوح (${selectedCitizenStat.openBacklogPct}%)`
+                    : `${selectedCitizenStat.sharePct} of NYC 311 · ${selectedCitizenBorough.openTickets.toLocaleString()} open (${selectedCitizenStat.openBacklogPct}%)`
+                  : isAr
+                  ? `${CITIZEN_2026_CORE.shortTotalLabel} سجل موثق · ${citizenMetrics.openBacklogPct.toFixed(1)}% متراكم مفتوح`
+                  : `${CITIZEN_2026_CORE.shortTotalLabel} verified records · ${citizenMetrics.openBacklogPct.toFixed(1)}% open backlog`
               }
             />
             <MetricTile
               label={isAr ? 'معدل الإغلاق والحل (%)' : 'Resolution Rate %'}
-              value={`${scopedResolutionRate}%`}
+              value={`${citizenScopedResolutionRate}%`}
               note={
-                isAr
-                  ? 'نسبة البلاغات المغلقة من إجمالي بلاغات 311'
-                  : 'Share of closed tickets out of total 311 tickets'
+                selectedCitizenStat
+                  ? isAr
+                    ? `SLA ${selectedCitizenStat.slaCompliancePct}% · متوسط ${selectedCitizenStat.avgWaitTimeHrs} س (وسيط ${selectedCitizenStat.medianResolutionHrs.toFixed(2)} س)`
+                    : `${selectedCitizenStat.slaCompliancePct}% SLA · ${selectedCitizenStat.avgWaitTimeHrs}h avg (${selectedCitizenStat.medianResolutionHrs.toFixed(2)}h median)`
+                  : isAr
+                  ? `SLA ${citizenMetrics.slaCompliancePct}% · متوسط ${citizenMetrics.avgWaitTimeHrs.toFixed(2)} س (وسيط ${citizenMetrics.medianResolutionHrs.toFixed(2)} س)`
+                  : `${citizenMetrics.slaCompliancePct}% SLA · ${citizenMetrics.avgWaitTimeHrs.toFixed(2)}h avg (${citizenMetrics.medianResolutionHrs.toFixed(2)}h median)`
               }
             />
             <MetricTile
               label={isAr ? 'متوسط مؤشر العدالة الجغرافية' : 'Neighborhood Equity Index'}
-              value={`${(
-                filteredBoroughs.reduce((s, b) => s + b.equityIndex, 0) /
-                Math.max(1, filteredBoroughs.length)
-              ).toFixed(1)} / 100`}
-              note={isAr ? 'تغطية عادلة للخدمات العامة' : 'Public service parity score'}
+              value={`${citizenScopedEquity} / 100`}
+              note={
+                selectedCitizenStat
+                  ? isAr
+                    ? `${selectedCitizenStat.crewAllocation} فرقة ميدانية نشطة · تكافؤ الخدمات العامة`
+                    : `${selectedCitizenStat.crewAllocation} active field crews · public service parity`
+                  : isAr
+                  ? 'تكافؤ الخدمات عبر الأحياء الخمسة (320 فرقة)'
+                  : 'Public service parity across 5 boroughs (320 crews)'
+              }
             />
             <MetricTile
               label={isAr ? 'ساعات الذروة اليومية' : 'Daily Peak Reporting Window'}
-              value={isAr ? peakHours.peakWindowAr : peakHours.peakWindow}
+              value={citizenPeakWindow}
               note={
                 isAr
-                  ? `الأهدأ: ${peakHours.quietestWindowAr}`
-                  : `Quietest: ${peakHours.quietestWindow}`
+                  ? `الأهدأ: ${citizenQuietestWindow}`
+                  : `Quietest: ${citizenQuietestWindow}`
               }
             />
           </div>
@@ -763,7 +936,11 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                   {isAr ? activeTabMeta.labelAr : activeTabMeta.label}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {isAr ? activeTabMeta.subtitleAr : activeTabMeta.subtitle}
+                  {isOfficial
+                    ? officialTabSubtitle
+                    : isAr
+                    ? activeTabMeta.subtitleAr
+                    : activeTabMeta.subtitle}
                 </div>
               </div>
             </div>
@@ -814,7 +991,11 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     label={isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
                     value={scopedRecords.toLocaleString()}
                     note={
-                      isAr
+                      isOfficial
+                        ? isAr
+                          ? `إجمالي بلاغات 311 المسجّلة (${OFFICIAL_2026_CORE.shortTotalM} · متراكم مفتوح ${scopedOpenBacklogPct}%)`
+                          : `Total logged 311 service tickets in scope (${OFFICIAL_2026_CORE.shortTotalM} · ${scopedOpenBacklogPct}% open)`
+                        : isAr
                         ? 'إجمالي بلاغات 311 المسجّلة في النطاق المحدد'
                         : 'Total logged 311 service tickets in scope'
                     }
@@ -824,24 +1005,40 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     value={`${scopedResolutionRate}%`}
                     note={
                       isAr
-                        ? 'نسبة البلاغات المغلقة من إجمالي بلاغات 311'
-                        : 'Share of closed tickets out of total 311 tickets'
+                        ? `نسبة البلاغات المغلقة من إجمالي بلاغات 311 · التزام SLA ${scopedSlaPct}% (الهدف 85.0%)`
+                        : `Share of closed tickets out of total 311 tickets · ${scopedSlaPct}% SLA (85.0% target)`
                     }
                   />
                   <MetricTile
                     label={isAr ? 'متوسط زمن الإغلاق (ساعات)' : 'Avg. Resolution Time (Hrs)'}
-                    value={`${scopedMedianHrs} ${isAr ? 'ساعة' : 'hrs'}`}
+                    value={`${scopedAvgResolutionHrs} ${isAr ? 'ساعة' : 'hrs'}`}
                     note={
                       isAr
-                        ? 'متوسط الوقت من فتح البلاغ حتى إغلاقه (بالساعات)'
-                        : 'Average time from creation to closure (hrs)'
+                        ? `متوسط الإغلاق ${scopedAvgResolutionHrs} س مقابل الوسيط ${scopedMedianHrs} س (للبلاغات المغلقة)`
+                        : `Avg. ${scopedAvgResolutionHrs} hrs vs. Median ${scopedMedianHrs} hrs (Closed tickets)`
                     }
                   />
                   <MetricTile
-                    label={isAr ? 'أكثر البلاغات تسجيلاً' : 'Top Neighborhood Issue'}
-                    value="147K"
+                    label={
+                      isOfficial
+                        ? isAr
+                          ? 'أكبر قطاع خدمات (2026)'
+                          : 'Top Service Sector (2026)'
+                        : isAr
+                        ? 'أكثر البلاغات تسجيلاً'
+                        : 'Top Neighborhood Issue'
+                    }
+                    value={
+                      isOfficial
+                        ? `${OFFICIAL_2026_SECTORS[0].sharePct}%`
+                        : '147K'
+                    }
                     note={
-                      isAr
+                      isOfficial
+                        ? isAr
+                          ? 'الطرق والمرور 45.2% · الإسكان 32.8% · الصحة والبيئة 13.7% · المياه 8.4%'
+                          : 'Roads & Traffic 45.2% · Housing 32.8% · Health 13.7% · Water 8.4%'
+                        : isAr
                         ? 'التدفئة والمياه الساخنة (يليها الوقوف المخالف 137K)'
                         : 'Heat/Hot Water (2nd: Illegal Parking 137K)'
                     }
@@ -855,36 +1052,48 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     label={isAr ? 'نسبة الالتزام بمستوى الخدمة SLA' : 'SLA Compliance %'}
                     value={`${scopedSlaPct}%`}
                     note={
-                      isAr
+                      isOfficial
+                        ? isAr
+                          ? `الهدف البلدي 85.0% (فجوة ${OFFICIAL_2026_CORE.slaShortfallPct}%)`
+                          : `vs 85.0% target (${OFFICIAL_2026_CORE.slaShortfallPct}% shortfall)`
+                        : isAr
                         ? 'الهدف البلدي المستهدف: 85.0%'
                         : 'Municipal Target: 85.0% SLA'
                     }
                   />
                   <MetricTile
                     label={isAr ? 'نسبة البلاغات المفتوحة' : 'Open Backlog %'}
-                    value="3.8%"
+                    value={`${scopedOpenBacklogPct}%`}
                     note={
-                      isAr
+                      isOfficial
+                        ? isAr
+                          ? `${scopedOpenTickets.toLocaleString()} بلاغ مفتوح · ${scopedResolutionRate}% مغلق`
+                          : `${scopedOpenTickets.toLocaleString()} open backlog · ${scopedResolutionRate}% closed`
+                        : isAr
                         ? '1.51% قيد التنفيذ · 94.69% مغلق'
                         : '1.51% In Progress · 94.69% Closed'
                     }
                   />
                   <MetricTile
                     label={isAr ? 'أكثر الجهات استقبالاً للبلاغات' : 'Top Agency Volume'}
-                    value="0.35M"
+                    value={isOfficial ? '1.56M' : '0.35M'}
                     note={
-                      isAr
+                      isOfficial
+                        ? isAr
+                          ? 'NYPD بـ 1.56M · HPD بـ 0.75M · DSNY بـ 0.48M · DOT بـ 0.34M'
+                          : 'NYPD 1.56M · HPD 0.75M · DSNY 0.48M · DOT 0.34M'
+                        : isAr
                         ? 'NYPD (يليها HPD بـ 0.28M · DSNY بـ 0.11M)'
                         : 'NYPD (2nd: HPD 0.28M · DSNY 0.11M)'
                     }
                   />
                   <MetricTile
                     label={isAr ? 'متوسط زمن الإغلاق (ساعات)' : 'Avg. Resolution Time (Hrs)'}
-                    value={isAr ? '14.70 ساعة' : '14.70 hrs'}
+                    value={`${scopedAvgResolutionHrs} ${isAr ? 'ساعة' : 'hrs'}`}
                     note={
                       isAr
-                        ? 'متوسط الوقت من فتح البلاغ حتى إغلاقه (بالساعات)'
-                        : 'Average time from creation to closure (hrs)'
+                        ? `متوسط الوقت من فتح البلاغ حتى إغلاقه (بالساعات) · الوسيط ${scopedMedianHrs} ساعة`
+                        : `Average time from creation to closure (hrs) · Median ${scopedMedianHrs} hrs`
                     }
                   />
                 </>
@@ -895,28 +1104,86 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                   <MetricTile
                     label={isAr ? 'متوسط مؤشر العدالة الجغرافية' : 'Avg Geographic Equity'}
                     value={`${(
-                      filteredBoroughs.reduce((s, b) => s + b.equityIndex, 0) /
-                      filteredBoroughs.length
+                      (isOfficial ? officialFilteredBoroughs : filteredBoroughs).reduce(
+                        (s, b) => s + b.equityIndex,
+                        0
+                      ) /
+                      Math.max(
+                        1,
+                        (isOfficial ? officialFilteredBoroughs : filteredBoroughs).length
+                      )
                     ).toFixed(1)} / 100`}
-                    note={isAr ? 'توازن الخدمات بين الأحياء' : 'Neighborhood service parity'}
+                    note={
+                      isOfficial
+                        ? isAr
+                          ? 'توازن الخدمات عبر الأحياء الخمسة (320 فرقة)'
+                          : 'Neighborhood service parity across 5 boroughs (320 crews)'
+                        : isAr
+                        ? 'توازن الخدمات بين الأحياء'
+                        : 'Neighborhood service parity'
+                    }
                   />
                   <MetricTile
-                    label={isAr ? 'المناطق ذات الأولوية' : 'Priority Corridors'}
-                    value={String(
-                      filteredBoroughs.reduce((s, b) => s + b.vulnerableCorridors, 0)
-                    )}
-                    note={isAr ? 'مناطق التطوير العاجل' : 'Targeted infrastructure zones'}
+                    label={
+                      isOfficial
+                        ? isAr
+                          ? 'أعلى الأحياء حجماً (2026)'
+                          : 'Top Borough Share (2026)'
+                        : isAr
+                        ? 'المناطق ذات الأولوية'
+                        : 'Priority Corridors'
+                    }
+                    value={
+                      isOfficial
+                        ? '56.6%'
+                        : String(
+                            filteredBoroughs.reduce((s, b) => s + b.vulnerableCorridors, 0)
+                          )
+                    }
+                    note={
+                      isOfficial
+                        ? isAr
+                          ? 'بروكلين 1.12M (31.2%) · كوينز 0.91M (25.4%)'
+                          : 'Brooklyn 1.12M (31.2%) · Queens 0.91M (25.4%)'
+                        : isAr
+                        ? 'مناطق التطوير العاجل'
+                        : 'Targeted infrastructure zones'
+                    }
                   />
                   <MetricTile
-                    label={isAr ? 'البلاغات متعددة اللغات' : 'Multilingual 311 Intake'}
-                    value="28.4%"
-                    note={isAr ? 'العربية، الإسبانية، الصينية' : 'Arabic, Spanish, Mandarin'}
+                    label={
+                      isOfficial
+                        ? isAr
+                          ? 'الاستقبال الرقمي (ONLINE)'
+                          : 'ONLINE Channel Share'
+                        : isAr
+                        ? 'البلاغات متعددة اللغات'
+                        : 'Multilingual 311 Intake'
+                    }
+                    value={
+                      isOfficial
+                        ? `${OFFICIAL_2026_CORE.onlineChannelSharePct}%`
+                        : '28.4%'
+                    }
+                    note={
+                      isOfficial
+                        ? isAr
+                          ? `${OFFICIAL_2026_CORE.onlineChannelVolume} بلاغ إلكتروني · العربية والإنجليزية والإسبانية`
+                          : `${OFFICIAL_2026_CORE.onlineChannelVolume} ONLINE tickets · Multilingual EN/AR/ES`
+                        : isAr
+                        ? 'العربية، الإسبانية، الصينية'
+                        : 'Arabic, Spanish, Mandarin'
+                    }
                   />
                   <MetricTile
                     label={isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
-                    value="928,384"
+                    value={scopedRecords.toLocaleString()}
                     note={
-                      isAr
+                      isOfficial
+                        ? isAr
+                          ? `إجمالي بلاغات 311 المسجّلة في النطاق المحدد (${OFFICIAL_2026_CORE.shortTotalCompact})`
+                          : `Total logged 311 service tickets in scope (${OFFICIAL_2026_CORE.shortTotalCompact})`
+                        : isAr
                         ? 'إجمالي بلاغات 311 المسجّلة في النطاق المحدد'
                         : 'Total logged 311 service tickets in scope'
                     }
@@ -927,24 +1194,96 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               {activeTab === 'forecast' && (
                 <>
                   <MetricTile
-                    label={isAr ? 'بلاغات التدفئة والمياه' : 'Heat/Hot Water Load'}
-                    value="147K"
-                    note={isAr ? 'المركز الأول (15.8% من الإجمالي)' : '#1 Issue (15.8% of total volume)'}
+                    label={
+                      isOfficial
+                        ? isAr
+                          ? 'قطاع الطرق والمرور'
+                          : 'Roads & Traffic Sector'
+                        : isAr
+                        ? 'بلاغات التدفئة والمياه'
+                        : 'Heat/Hot Water Load'
+                    }
+                    value={isOfficial ? '45.2%' : '147K'}
+                    note={
+                      isOfficial
+                        ? isAr
+                          ? '1.63M بلاغ · القطاع الأول في نموذج 2026'
+                          : '1.63M tickets · #1 service sector (2026 baseline)'
+                        : isAr
+                        ? 'المركز الأول (15.8% من الإجمالي)'
+                        : '#1 Issue (15.8% of total volume)'
+                    }
                   />
                   <MetricTile
-                    label={isAr ? 'مخالفات الوقوف والمرور' : 'Illegal Parking Load'}
-                    value="137K"
-                    note={isAr ? 'المركز الثاني (14.8% من الإجمالي)' : '#2 Issue (14.8% of total volume)'}
+                    label={
+                      isOfficial
+                        ? isAr
+                          ? 'الإسكان والمباني'
+                          : 'Housing & Buildings Sector'
+                        : isAr
+                        ? 'مخالفات الوقوف والمرور'
+                        : 'Illegal Parking Load'
+                    }
+                    value={isOfficial ? '32.8%' : '137K'}
+                    note={
+                      isOfficial
+                        ? isAr
+                          ? '1.18M بلاغ · الصحة والبيئة 13.7% · المياه والصرف 8.4%'
+                          : '1.18M tickets · Public Health 13.7% · Water & Sewer 8.4%'
+                        : isAr
+                        ? 'المركز الثاني (14.8% من الإجمالي)'
+                        : '#2 Issue (14.8% of total volume)'
+                    }
                   />
                   <MetricTile
-                    label={isAr ? 'الضوضاء السكنية والثلوج' : 'Noise & Snow/Ice'}
-                    value="79K"
-                    note={isAr ? '44K ضوضاء سكنية · 35K ثلوج' : '44K Noise · 35K Snow or Ice'}
+                    label={
+                      isOfficial
+                        ? isAr
+                          ? 'القناة الرقمية (ONLINE)'
+                          : 'ONLINE Intake Channel'
+                        : isAr
+                        ? 'الضوضاء السكنية والثلوج'
+                        : 'Noise & Snow/Ice'
+                    }
+                    value={
+                      isOfficial ? OFFICIAL_2026_CORE.onlineChannelVolume : '79K'
+                    }
+                    note={
+                      isOfficial
+                        ? isAr
+                          ? `50% من إجمالي ${OFFICIAL_2026_CORE.shortTotalCompact} بلاغ عبر البوابة الإلكترونية`
+                          : `50% of ${OFFICIAL_2026_CORE.shortTotalCompact} total volume submitted ONLINE`
+                        : isAr
+                        ? '44K ضوضاء سكنية · 35K ثلوج'
+                        : '44K Noise · 35K Snow or Ice'
+                    }
                   />
                   <MetricTile
-                    label={isAr ? 'ساعات الذروة اليومية' : 'Daily Peak Window'}
-                    value={isAr ? peakHours.peakWindowAr : peakHours.peakWindow}
-                    note={isAr ? 'أعلى كثافة بلاغات يومية' : 'Highest daily intake window'}
+                    label={
+                      isOfficial
+                        ? isAr
+                          ? 'وسيط زمن الإغلاق (ساعات)'
+                          : 'Median Resolution Time'
+                        : isAr
+                        ? 'ساعات الذروة اليومية'
+                        : 'Daily Peak Window'
+                    }
+                    value={
+                      isOfficial
+                        ? `${scopedMedianHrs} ${isAr ? 'ساعة' : 'hrs'}`
+                        : isAr
+                        ? peakHours.peakWindowAr
+                        : peakHours.peakWindow
+                    }
+                    note={
+                      isOfficial
+                        ? isAr
+                          ? `المتوسط ${scopedAvgResolutionHrs} ساعة · الذروة ${peakHours.peakWindowAr}`
+                          : `Avg ${scopedAvgResolutionHrs} hrs · Peak ${peakHours.peakWindow}`
+                        : isAr
+                        ? 'أعلى كثافة بلاغات يومية'
+                        : 'Highest daily intake window'
+                    }
                   />
                 </>
               )}
@@ -977,33 +1316,53 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                 </div>
 
                 <div className="space-y-4 pt-2">
-                  {filteredBoroughs.map((b) => {
+                  {(isOfficial ? officialFilteredBoroughs : filteredBoroughs).map((b) => {
                     const pbi = PBI_BOROUGH_STATS[b.id];
+                    const offStat = OFFICIAL_2026_BOROUGHS[b.id];
                     const scaledCount = Math.round(
-                      (pbi?.records ?? b.totalRequests) * scaleMultiplier
+                      (isOfficial ? b.totalRequests : pbi?.records ?? b.totalRequests) *
+                        scaleMultiplier
                     );
 
                     const metricVal =
                       activeTab === 'equity'
                         ? b.equityIndex
                         : activeTab === 'dispatch'
-                        ? pbi?.slaPct ?? 54.8
+                        ? isOfficial
+                          ? offStat.slaCompliancePct
+                          : pbi?.slaPct ?? OFFICIAL_2026_CORE.slaCompliancePct
                         : activeTab === 'forecast'
-                        ? Math.round(((pbi?.records ?? 100000) / 240000) * 100)
+                        ? isOfficial
+                          ? Math.round((offStat.totalRequests / 1150000) * 100)
+                          : Math.round(((pbi?.records ?? 500000) / 1150000) * 100)
+                        : isOfficial
+                        ? b.resolutionRatePct
                         : pbi?.resolutionPct ?? b.resolutionRatePct;
 
                     const rightLabel =
                       activeTab === 'equity'
-                        ? isAr
+                        ? isOfficial
+                          ? isAr
+                            ? `${b.equityIndex} مؤشر عدالة · ${offStat.openBacklogPct}% مفتوح (${b.openTickets.toLocaleString()})`
+                            : `${b.equityIndex} EQ · ${offStat.openBacklogPct}% open (${b.openTickets.toLocaleString()})`
+                          : isAr
                           ? `${b.equityIndex} مؤشر عدالة · ${b.vulnerableCorridors} نطاق`
                           : `${b.equityIndex} EQ · ${b.vulnerableCorridors} zones`
                         : activeTab === 'dispatch'
-                        ? isAr
-                          ? `${pbi?.slaPct ?? 54.8}% SLA · ${pbi?.medianHrs ?? 14.7} ساعة وسيط`
-                          : `${pbi?.slaPct ?? 54.8}% SLA · ${pbi?.medianHrs ?? 14.7}h median`
+                        ? isOfficial
+                          ? isAr
+                            ? `${offStat.slaCompliancePct}% SLA · ${offStat.medianResolutionHrs.toFixed(2)} س وسيط (${offStat.avgWaitTimeHrs} س متوسط)`
+                            : `${offStat.slaCompliancePct}% SLA · ${offStat.medianResolutionHrs.toFixed(2)}h median (${offStat.avgWaitTimeHrs}h avg)`
+                          : isAr
+                          ? `${pbi?.slaPct ?? OFFICIAL_2026_CORE.slaCompliancePct}% SLA · ${pbi?.medianHrs ?? OFFICIAL_2026_CORE.medianResolutionHrs} ساعة وسيط`
+                          : `${pbi?.slaPct ?? OFFICIAL_2026_CORE.slaCompliancePct}% SLA · ${pbi?.medianHrs ?? OFFICIAL_2026_CORE.medianResolutionHrs}h median`
                         : activeTab === 'forecast'
-                        ? `${scaledCount.toLocaleString()} (${pbi?.sharePct ?? ''})`
-                        : `${scaledCount.toLocaleString()} (${pbi?.sharePct ?? ''}) · ${pbi?.resolutionPct ?? 96.2}%`;
+                        ? isOfficial
+                          ? `${scaledCount.toLocaleString()} (${offStat.shortVolM} · ${offStat.sharePct})`
+                          : `${scaledCount.toLocaleString()} (${pbi?.sharePct ?? ''})`
+                        : isOfficial
+                        ? `${scaledCount.toLocaleString()} (${offStat.shortVolM} · ${offStat.sharePct}) · ${b.resolutionRatePct.toFixed(2)}%`
+                        : `${scaledCount.toLocaleString()} (${pbi?.sharePct ?? ''}) · ${pbi?.resolutionPct ?? OFFICIAL_2026_CORE.resolutionRatePct}%`;
 
                     return (
                       <div key={b.id} className="space-y-1.5">
@@ -1051,38 +1410,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {[
-                      {
-                        agency: 'NYPD (Police Dept.)',
-                        agencyAr: 'NYPD — شرطة نيويورك',
-                        vol: '0.35M',
-                        merge: '89%',
-                      },
-                      {
-                        agency: 'HPD (Housing Pres.)',
-                        agencyAr: 'HPD — الإسكان والتطوير',
-                        vol: '0.28M',
-                        merge: '91%',
-                      },
-                      {
-                        agency: 'DSNY (Sanitation)',
-                        agencyAr: 'DSNY — النظافة العامة',
-                        vol: '0.11M',
-                        merge: '87%',
-                      },
-                      {
-                        agency: 'DOT (Transportation)',
-                        agencyAr: 'DOT — النقل والطرق',
-                        vol: '0.06M',
-                        merge: '84%',
-                      },
-                      {
-                        agency: 'DEP (Environmental)',
-                        agencyAr: 'DEP — حماية البيئة والمياه',
-                        vol: '0.05M',
-                        merge: '86%',
-                      },
-                    ].map((row) => (
+                    {OFFICIAL_2026_AGENCIES.map((row) => (
                       <tr key={row.agency}>
                         <td className="py-2.5 font-medium text-[#0F172A] dark:text-white">
                           {isAr ? row.agencyAr : row.agency}
@@ -1137,9 +1465,17 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
             </div>
             <div className="p-6 space-y-4 text-xs leading-relaxed text-slate-200">
               <p>
-                {isAr
-                  ? 'تم تطوير منصة City Pulse واختبارها على مجموعة بيانات نيويورك المفتوحة (أكثر من 22.8 مليون سجل NYC 311، مع 928,384 سجل موثق) كإثبات مفهوم قابل للتوطين الفوري على منظومة الشكاوى الحكومية الموحدة في مصر.'
-                  : 'City Pulse is benchmarked on 22.8M+ open NYC 311 records (928,384 Verified Records) as a production-grade Proof of Concept engineered for immediate deployment onto Egypt’s Unified Government Complaints System.'}
+                {isOfficial
+                  ? isAr
+                    ? `تم تطوير منصة City Pulse واختبارها على مجموعة بيانات نيويورك المفتوحة (أكثر من 22.8 مليون سجل NYC 311، مع ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} سجل موثق / ${OFFICIAL_2026_CORE.shortTotalM}) كإثبات مفهوم قابل للتوطين الفوري على منظومة الشكاوى الحكومية الموحدة في مصر.`
+                    : `City Pulse is benchmarked on 22.8M+ open NYC 311 records (${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} / ${OFFICIAL_2026_CORE.shortTotalM} Verified Records) as a production-grade Proof of Concept engineered for immediate deployment onto Egypt’s Unified Government Complaints System.`
+                  : isCitizen
+                  ? isAr
+                    ? `تم تطوير منصة City Pulse واختبارها على مجموعة بيانات نيويورك المفتوحة (أكثر من 22.8 مليون سجل NYC 311، مع ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق / ${CITIZEN_2026_CORE.shortTotalLabel}) كإثبات مفهوم قابل للتوطين الفوري على منظومة الشكاوى الحكومية الموحدة في مصر.`
+                    : `City Pulse is benchmarked on 22.8M+ open NYC 311 records (${CITIZEN_2026_CORE.totalRequests.toLocaleString()} / ${CITIZEN_2026_CORE.shortTotalLabel} Verified Records) as a production-grade Proof of Concept engineered for immediate deployment onto Egypt’s Unified Government Complaints System.`
+                  : isAr
+                  ? 'تم اختبار منصة City Pulse على معيار 3.60M (3,598,826) سجل موثق لعام 2026 فقط، بمعدل إغلاق 93.86%، والتزام SLA بنسبة 60.5% (مقابل هدف 85.0%)، ومتوسط إغلاق 140.27 ساعة مقابل الوسيط 7.32 ساعة، كإثبات مفهوم جاهز للتوطين الفوري على منظومة الشكاوى الحكومية الموحدة في مصر.'
+                  : 'City Pulse is benchmarked on our 3.60M (3,598,826) Verified 2026 Records dataset—achieving a 93.86% Closure Rate, 60.5% SLA Compliance (85.0% target), and 140.27 hrs Average Resolution vs. 7.32 hrs Median Resolution—engineered as a production-grade Proof of Concept for Egypt’s Unified Government Complaints System.'}
               </p>
               <div className="pt-3 border-t border-slate-800 flex justify-end">
                 <button

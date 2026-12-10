@@ -29,6 +29,20 @@ import {
   PERSONA_PROFILES,
 } from '../data/nycData';
 import { useCityData } from '../context/CityDataContext';
+import {
+  buildCitizenFilteredKpis,
+  buildCitizenLiveBoroughs,
+  buildCitizenLiveMetrics,
+  CITIZEN_2026_BOROUGHS,
+  CITIZEN_2026_CORE,
+} from '../data/citizen2026Baseline';
+import {
+  buildOfficialFilteredKpis,
+  buildOfficialLiveBoroughs,
+  buildOfficialLiveMetrics,
+  OFFICIAL_2026_BOROUGHS,
+  OFFICIAL_2026_CORE,
+} from '../data/official2026Baseline';
 import { CityExplorerGoogleMap } from '../components/CityExplorerGoogleMap';
 import { downloadExecutiveBoroughPdf } from '../utils/generateBoroughReportPdf';
 import { TRANSLATIONS } from '../i18n';
@@ -57,12 +71,42 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
   const {
     boroughs: liveBoroughs,
     metrics: liveMetrics,
+    statsOverride,
     getFilteredKpis,
     focusedHazardTicketId,
     setFocusedHazardTicketId,
   } = useCityData();
+  const isCitizen = activeRole === 'citizen';
+  const isOfficial = activeRole === 'official';
   const isOfficialOrResearcher =
     activeRole === 'official' || activeRole === 'researcher';
+
+  const citizenMetrics = useMemo(
+    () => buildCitizenLiveMetrics(liveMetrics),
+    [liveMetrics]
+  );
+  const citizenBoroughs = useMemo(
+    () => buildCitizenLiveBoroughs(liveBoroughs),
+    [liveBoroughs]
+  );
+  const officialMetrics = useMemo(
+    () => buildOfficialLiveMetrics(liveMetrics, statsOverride),
+    [liveMetrics, statsOverride]
+  );
+  const officialBoroughs = useMemo(
+    () => buildOfficialLiveBoroughs(liveBoroughs, statsOverride),
+    [liveBoroughs, statsOverride]
+  );
+  const displayMetrics = isCitizen
+    ? citizenMetrics
+    : isOfficial
+    ? officialMetrics
+    : liveMetrics;
+  const displayBoroughs = isCitizen
+    ? citizenBoroughs
+    : isOfficial
+    ? officialBoroughs
+    : liveBoroughs;
 
   const [persona, setPersona] = useState<PersonaRole>(
     activeRole === 'citizen'
@@ -92,20 +136,25 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
   }, [focusedHazardTicketId, tickets, setFocusedHazardTicketId]);
 
   // Real-time What-If Resource & SLA Simulator (Government Official & Researcher only)
-  const [totalCrews, setTotalCrews] = useState<number>(242);
+  const defaultCrews = isOfficial ? OFFICIAL_2026_CORE.baselineCrews : 242;
+  const [totalCrews, setTotalCrews] = useState<number>(defaultCrews);
   const [overtimeBudgetM, setOvertimeBudgetM] = useState<number>(14.5);
   const [preventiveSharePct, setPreventiveSharePct] = useState<number>(32);
   const [equityBoostWeight, setEquityBoostWeight] = useState<number>(60);
 
+  useEffect(() => {
+    setTotalCrews(isOfficial ? OFFICIAL_2026_CORE.baselineCrews : 242);
+  }, [isOfficial]);
+
   const handleResetSimulation = () => {
-    setTotalCrews(242);
+    setTotalCrews(isOfficial ? OFFICIAL_2026_CORE.baselineCrews : 242);
     setOvertimeBudgetM(14.5);
     setPreventiveSharePct(32);
     setEquityBoostWeight(60);
   };
 
   const simulatedBoroughs = useMemo(() => {
-    const baselineCrews = 242;
+    const baselineCrews = isOfficial ? OFFICIAL_2026_CORE.baselineCrews : 242;
     const crewRatio = isOfficialOrResearcher ? totalCrews / baselineCrews : 1;
     const budgetFactor = isOfficialOrResearcher
       ? 1 + (overtimeBudgetM - 14.5) * 0.015
@@ -113,8 +162,9 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
     const preventiveFactor = isOfficialOrResearcher
       ? 1 + (preventiveSharePct - 32) * 0.004
       : 1;
+    const backlogCrewCapacity = isOfficial ? 550 : 145;
 
-    return liveBoroughs.map((b) => {
+    return displayBoroughs.map((b) => {
       const vulnerabilityBonus = isOfficialOrResearcher
         ? b.equityIndex < 92
           ? (equityBoostWeight / 100) * 0.14
@@ -150,12 +200,19 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
         projectedEquity,
         projectedBacklogDays: Math.max(
           1.2,
-          Number(((b.openTickets / (projectedCrews * 145)) / preventiveFactor).toFixed(1))
+          Number(
+            (
+              b.openTickets /
+              (projectedCrews * backlogCrewCapacity) /
+              preventiveFactor
+            ).toFixed(1)
+          )
         ),
       };
     });
   }, [
-    liveBoroughs,
+    displayBoroughs,
+    isOfficial,
     isOfficialOrResearcher,
     totalCrews,
     overtimeBudgetM,
@@ -176,10 +233,13 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
     const avgBacklog =
       simulatedBoroughs.reduce((acc, b) => acc + b.projectedBacklogDays, 0) /
       simulatedBoroughs.length;
+    const crewSavingsBaseline = isOfficial ? OFFICIAL_2026_CORE.baselineCrews : 240;
     const annualSavingsM = Number(
       (
         (preventiveSharePct - 20) * 0.42 +
-        (totalCrews > 240 ? (totalCrews - 240) * 0.05 : 0) -
+        (totalCrews > crewSavingsBaseline
+          ? (totalCrews - crewSavingsBaseline) * 0.05
+          : 0) -
         Math.max(0, overtimeBudgetM - 18) * 0.35
       ).toFixed(1)
     );
@@ -189,7 +249,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
       avgBacklog: avgBacklog.toFixed(1),
       annualSavingsM: Math.max(1.2, annualSavingsM).toFixed(1),
     };
-  }, [simulatedBoroughs, preventiveSharePct, totalCrews, overtimeBudgetM]);
+  }, [simulatedBoroughs, isOfficial, preventiveSharePct, totalCrews, overtimeBudgetM]);
 
   const visibleTickets = useMemo(() => {
     return tickets.filter((t) => {
@@ -203,17 +263,45 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
 
   // Dynamic real-time KPIs driven by active Borough × Category filters + live citizen reports + official closures
   const filteredKpis = useMemo(
-    () => getFilteredKpis(mapBoroughFilter, categoryFilter),
-    [getFilteredKpis, mapBoroughFilter, categoryFilter]
+    () =>
+      isCitizen
+        ? buildCitizenFilteredKpis(
+            citizenMetrics,
+            citizenBoroughs,
+            mapBoroughFilter,
+            categoryFilter,
+            tickets
+          )
+        : isOfficial
+        ? buildOfficialFilteredKpis(
+            officialMetrics,
+            officialBoroughs,
+            mapBoroughFilter,
+            categoryFilter,
+            tickets
+          )
+        : getFilteredKpis(mapBoroughFilter, categoryFilter),
+    [
+      isCitizen,
+      isOfficial,
+      citizenMetrics,
+      citizenBoroughs,
+      officialMetrics,
+      officialBoroughs,
+      getFilteredKpis,
+      mapBoroughFilter,
+      categoryFilter,
+      tickets,
+    ]
   );
 
   const activeBoroughLabel = useMemo(() => {
     if (mapBoroughFilter === 'all') {
       return language === 'ar' ? 'جميع الأحياء الخمسة' : 'All 5 NYC Boroughs';
     }
-    const found = liveBoroughs.find((b) => b.id === mapBoroughFilter);
+    const found = displayBoroughs.find((b) => b.id === mapBoroughFilter);
     return found ? (language === 'ar' ? found.nameAr : found.name) : mapBoroughFilter;
-  }, [mapBoroughFilter, liveBoroughs, language]);
+  }, [mapBoroughFilter, displayBoroughs, language]);
 
   const activeCategoryLabel = useMemo(() => {
     if (categoryFilter === 'all') {
@@ -288,7 +376,35 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-slate-200 dark:border-slate-800">
         <div>
           <p className="text-xs font-medium text-[#059669] dark:text-[#10B981]">
-            {language === 'ar'
+            {isCitizen
+              ? language === 'ar'
+                ? `بوابة نيويورك 311 · ${filteredKpis.totalRequests.toLocaleString()} سجل موثق${
+                    !hasActiveFilter ? ` (${CITIZEN_2026_CORE.shortTotalLabel})` : ''
+                  } · ${activeBoroughLabel}${
+                    categoryFilter !== 'all' ? ` · ${activeCategoryLabel}` : ''
+                  } · معدل الإغلاق ${filteredKpis.resolutionRatePct.toFixed(2)}%`
+                : `NYC 311 Operations · ${filteredKpis.totalRequests.toLocaleString()} Verified Records${
+                    !hasActiveFilter ? ` (${CITIZEN_2026_CORE.shortTotalLabel})` : ''
+                  } · ${activeBoroughLabel}${
+                    categoryFilter !== 'all' ? ` · ${activeCategoryLabel}` : ''
+                  } · ${filteredKpis.resolutionRatePct.toFixed(2)}% Closure`
+              : isOfficial
+              ? language === 'ar'
+                ? `بوابة نيويورك 311 · ${filteredKpis.totalRequests.toLocaleString()} سجل موثق${
+                    !hasActiveFilter ? ` (${OFFICIAL_2026_CORE.shortTotalCompact})` : ''
+                  } · ${activeBoroughLabel}${
+                    categoryFilter !== 'all' ? ` · ${activeCategoryLabel}` : ''
+                  } · معدل الإغلاق ${filteredKpis.resolutionRatePct.toFixed(2)}% · SLA ${
+                    OFFICIAL_2026_CORE.slaCompliancePct
+                  }%`
+                : `NYC 311 Operations · ${filteredKpis.totalRequests.toLocaleString()} Verified Records${
+                    !hasActiveFilter ? ` (${OFFICIAL_2026_CORE.shortTotalCompact})` : ''
+                  } · ${activeBoroughLabel}${
+                    categoryFilter !== 'all' ? ` · ${activeCategoryLabel}` : ''
+                  } · ${filteredKpis.resolutionRatePct.toFixed(2)}% Closure · ${
+                    OFFICIAL_2026_CORE.slaCompliancePct
+                  }% SLA`
+              : language === 'ar'
               ? `بوابة نيويورك 311 · ${filteredKpis.totalRequests.toLocaleString()} سجل موثق · ${activeBoroughLabel}${
                   categoryFilter !== 'all' ? ` · ${activeCategoryLabel}` : ''
                 } · نسبة الحل ${filteredKpis.resolutionRatePct.toFixed(1)}%`
@@ -385,7 +501,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
               >
                 {language === 'ar' ? 'جميع الأحياء' : 'All Boroughs'}
               </button>
-              {liveBoroughs.map((b) => {
+              {displayBoroughs.map((b) => {
                 const active = mapBoroughFilter === b.id;
                 return (
                   <button
@@ -510,8 +626,13 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
               </p>
               <div className="mt-1 text-[11px] text-[#059669] dark:text-[#10B981] font-mono-tabular flex items-center justify-between gap-2">
                 <span>
-                  +{filteredKpis.newlySubmittedCount}{' '}
-                  {language === 'ar' ? 'بلاغ حي جديد' : 'live session reports'}
+                  {!hasActiveFilter
+                    ? language === 'ar'
+                      ? `خط أساس ${OFFICIAL_2026_CORE.shortTotalCompact} · متراكم مفتوح ${officialMetrics.openBacklogPct}%`
+                      : `${OFFICIAL_2026_CORE.shortTotalCompact} baseline · ${officialMetrics.openBacklogPct}% open backlog`
+                    : language === 'ar'
+                    ? `${filteredKpis.openTicketsCount.toLocaleString()} بلاغ مفتوح`
+                    : `${filteredKpis.openTicketsCount.toLocaleString()} open backlog`}
                 </span>
                 {hasActiveFilter && (
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
@@ -527,12 +648,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                 <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
               </div>
               <div className="mt-2 text-2xl font-bold font-mono-tabular text-[#059669] dark:text-[#10B981]">
-                {filteredKpis.resolutionRatePct.toFixed(
-                  filteredKpis.liveResolvedCount > 0 || filteredKpis.newlySubmittedCount > 0
-                    ? 2
-                    : 1
-                )}
-                %
+                {filteredKpis.resolutionRatePct.toFixed(2)}%
               </div>
               <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                 {language === 'ar'
@@ -540,13 +656,17 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   : 'Share of closed tickets out of total 311 tickets'}
               </p>
               <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
-                {filteredKpis.liveResolvedCount > 0
+                {mapBoroughFilter === 'all'
                   ? language === 'ar'
-                    ? `+${filteredKpis.liveResolvedCount} بلاغ أُغلق حياً الآن`
-                    : `+${filteredKpis.liveResolvedCount} closed live in dispatch`
+                    ? `التزام SLA ${OFFICIAL_2026_CORE.slaCompliancePct}% مقابل هدف ${OFFICIAL_2026_CORE.slaTargetPct.toFixed(
+                        1
+                      )}% (-${OFFICIAL_2026_CORE.slaShortfallPct}%)`
+                    : `SLA ${OFFICIAL_2026_CORE.slaCompliancePct}% vs ${OFFICIAL_2026_CORE.slaTargetPct.toFixed(
+                        1
+                      )}% target (-${OFFICIAL_2026_CORE.slaShortfallPct}%)`
                   : language === 'ar'
-                  ? `معيار ${activeBoroughLabel}`
-                  : `${activeBoroughLabel} SLA benchmark`}
+                  ? `التزام SLA للحي ${OFFICIAL_2026_BOROUGHS[mapBoroughFilter].slaCompliancePct}% مقابل هدف 85.0%`
+                  : `${activeBoroughLabel} SLA ${OFFICIAL_2026_BOROUGHS[mapBoroughFilter].slaCompliancePct}% vs 85.0% target`}
               </div>
             </div>
 
@@ -560,7 +680,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                 <Clock className="w-4 h-4 text-amber-500" />
               </div>
               <div className="mt-2 text-2xl font-bold font-mono-tabular text-[#0284C7] dark:text-[#38BDF8]">
-                {filteredKpis.avgWaitTimeHrs.toFixed(1)}{' '}
+                {filteredKpis.avgWaitTimeHrs.toFixed(2)}{' '}
                 {language === 'ar' ? 'ساعة' : 'hrs'}
               </div>
               <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
@@ -569,11 +689,17 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   : 'Average time from creation to closure (hrs)'}
               </p>
               <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
-                {language === 'ar' ? 'المحاكاة:' : 'Simulated:'}{' '}
+                {language === 'ar' ? 'الوسيط:' : 'Median:'}{' '}
+                {(mapBoroughFilter === 'all'
+                  ? OFFICIAL_2026_CORE.medianResolutionHrs
+                  : OFFICIAL_2026_BOROUGHS[mapBoroughFilter].medianResolutionHrs
+                ).toFixed(2)}{' '}
+                {language === 'ar' ? 'ساعة' : 'hrs'} ·{' '}
+                {language === 'ar' ? 'المحاكاة:' : 'Sim:'}{' '}
                 {mapBoroughFilter === 'all'
                   ? citywideSummary.avgRes
                   : activeBorough.projectedResolution}{' '}
-                {language === 'ar' ? 'ساعة' : 'hrs'}
+                {language === 'ar' ? 'س' : 'h'}
               </div>
             </div>
 
@@ -614,26 +740,52 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
               · {activeBoroughLabel}
               {categoryFilter !== 'all' ? ` · ${activeCategoryLabel}` : ''}
             </span>
-            {liveMetrics.newlySubmittedCount > 0 && (
+            {isCitizen ? (
               <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[#059669] dark:text-[#10B981] font-mono-tabular text-[10px] font-semibold">
-                +{liveMetrics.newlySubmittedCount}{' '}
-                {language === 'ar' ? 'بلاغ حي' : 'live'}
+                {language === 'ar'
+                  ? `${CITIZEN_2026_CORE.shortTotalLabel} · SLA ${CITIZEN_2026_CORE.slaCompliancePct}% · متراكم ${CITIZEN_2026_CORE.openBacklogPct}%`
+                  : `${CITIZEN_2026_CORE.shortTotalLabel} · ${CITIZEN_2026_CORE.slaCompliancePct}% SLA · ${CITIZEN_2026_CORE.openBacklogPct}% Open`}
               </span>
+            ) : isOfficial ? (
+              <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[#059669] dark:text-[#10B981] font-mono-tabular text-[10px] font-semibold">
+                {language === 'ar'
+                  ? `${OFFICIAL_2026_CORE.shortTotalCompact} · SLA ${OFFICIAL_2026_CORE.slaCompliancePct}% (-${OFFICIAL_2026_CORE.slaShortfallPct}% عن 85%) · متراكم ${OFFICIAL_2026_CORE.openBacklogPct}%`
+                  : `${OFFICIAL_2026_CORE.shortTotalCompact} · ${OFFICIAL_2026_CORE.slaCompliancePct}% SLA (-${OFFICIAL_2026_CORE.slaShortfallPct}% vs 85%) · ${OFFICIAL_2026_CORE.openBacklogPct}% Open`}
+              </span>
+            ) : (
+              liveMetrics.newlySubmittedCount > 0 && (
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[#059669] dark:text-[#10B981] font-mono-tabular text-[10px] font-semibold">
+                  +{liveMetrics.newlySubmittedCount}{' '}
+                  {language === 'ar' ? 'بلاغ حي' : 'live'}
+                </span>
+              )
             )}
           </div>
           <p className="text-sm text-[#0F172A] dark:text-slate-100 leading-relaxed">
             {hasActiveFilter
               ? language === 'ar'
                 ? `عرض تفاعلي مفلتر لـ ${activeBoroughLabel} (${activeCategoryLabel}): إجمالي ${filteredKpis.totalRequests.toLocaleString()} بلاغ موثق بنسبة إغلاق ${filteredKpis.resolutionRatePct.toFixed(
-                    1
+                    isCitizen || isOfficial ? 2 : 1
                   )}% ومتوسط انتظار ${filteredKpis.avgWaitTimeHrs.toFixed(
-                    1
+                    isOfficial ? 2 : 1
                   )} ساعة، مع ${filteredKpis.criticalActiveCount} حالة حرجة نشطة على الخريطة.`
-                : `Active executive slice for ${activeBoroughLabel} (${activeCategoryLabel}): ${filteredKpis.totalRequests.toLocaleString()} verified records at ${filteredKpis.resolutionRatePct.toFixed(
-                    1
+                : `Active ${isCitizen ? 'neighborhood' : 'executive'} slice for ${activeBoroughLabel} (${activeCategoryLabel}): ${filteredKpis.totalRequests.toLocaleString()} verified records at ${filteredKpis.resolutionRatePct.toFixed(
+                    isCitizen || isOfficial ? 2 : 1
                   )}% closure rate, ${filteredKpis.avgWaitTimeHrs.toFixed(
-                    1
-                  )}h average wait, and ${filteredKpis.criticalActiveCount} active critical alerts.`
+                    isOfficial ? 2 : 1
+                  )}h average resolution, and ${filteredKpis.criticalActiveCount} active critical alerts.`
+              : isOfficial
+              ? persona === 'mayor'
+                ? language === 'ar'
+                  ? 'التركيز التنفيذي لـ 2026 على تقليص فجوة الالتزام بـ SLA البالغة 24.5% (60.5% فعلي مقابل هدف 85.0%) وتضييق فجوة العدالة الجغرافية بين برونكس (87.6) ومانهاتن (94.8) عبر 3.60M سجل موثق.'
+                  : '2026 executive focus: close the 24.5% SLA compliance shortfall (60.5% actual vs 85.0% target) and narrow the 7.2-point Geographic Equity Index gap between The Bronx (87.6) and Manhattan (94.8) across 3.60M verified records.'
+                : persona === 'analyst'
+                ? language === 'ar'
+                  ? 'تدقيق 3,598,826 سجل موثق (3.599M) عبر قطاعات الطرق والمرور (45.2%) والإسكان والمباني (32.8%) والصحة العامة (13.7%) والمياه والصرف (8.4%) بمتوسط إغلاق 140.27 ساعة ووسيط 7.32 ساعة.'
+                  : 'Audit 3,598,826 verified records (3.599M) across Roads & Traffic (45.2%), Housing & Buildings (32.8%), Public Health & Environment (13.7%), and Water & Sewer (8.4%) at 140.27h avg / 7.32h median resolution.'
+                : language === 'ar'
+                ? 'إدارة طابور 311 الموحّد لـ 2026 عبر NYPD (1.56M) وHPD (0.75M) وبقية الهيئات مع 6.1% متراكم مفتوح (220,967 بلاغاً) و50% وارد عبر القنوات الرقمية (1.80M).'
+                : 'Coordinate 2026 NYC 311 dispatch across NYPD (1.56M), HPD (0.75M), and partner agencies with 6.1% open backlog (220,967 tickets) and 50% ONLINE intake (1.80M).'
               : language === 'ar'
               ? activePersona.priorityBriefAr
               : activePersona.priorityBrief}
@@ -651,8 +803,12 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
           </div>
           <div className="text-base font-bold text-[#0F172A] dark:text-white font-mono-tabular">
             {hasActiveFilter
-              ? `${filteredKpis.totalRequests.toLocaleString()} · ${filteredKpis.resolutionRatePct.toFixed(1)}%`
-              : `${liveMetrics.totalRequests.toLocaleString()} · ${liveMetrics.resolutionRatePct.toFixed(1)}%`}
+              ? `${filteredKpis.totalRequests.toLocaleString()} · ${filteredKpis.resolutionRatePct.toFixed(
+                  isCitizen || isOfficial ? 2 : 1
+                )}%`
+              : `${displayMetrics.totalRequests.toLocaleString()} · ${displayMetrics.resolutionRatePct.toFixed(
+                  isCitizen || isOfficial ? 2 : 1
+                )}%`}
           </div>
         </div>
       </div>
@@ -729,7 +885,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
               >
                 {language === 'ar' ? 'جميع الأحياء (5)' : 'All 5 Boroughs'}
               </button>
-              {liveBoroughs.map((b) => {
+              {displayBoroughs.map((b) => {
                 const active = mapBoroughFilter === b.id;
                 return (
                   <button
@@ -811,10 +967,21 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   {language === 'ar' ? 'معدل الإغلاق والحل (%)' : 'Resolution Rate %'}
                 </div>
                 <div className="mt-1 text-lg font-bold text-[#10B981] tabular-nums">
-                  {activeBorough.resolutionRatePct.toFixed(1)}%
+                  {activeBorough.resolutionRatePct.toFixed(
+                    isCitizen || isOfficial ? 2 : 1
+                  )}
+                  %
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  {language === 'ar'
+                  {isCitizen
+                    ? language === 'ar'
+                      ? `${CITIZEN_2026_BOROUGHS[activeBorough.id].openBacklogPct}% متراكم مفتوح (${activeBorough.openTickets.toLocaleString()})`
+                      : `${CITIZEN_2026_BOROUGHS[activeBorough.id].openBacklogPct}% open backlog (${activeBorough.openTickets.toLocaleString()})`
+                    : isOfficial
+                    ? language === 'ar'
+                      ? `${OFFICIAL_2026_BOROUGHS[activeBorough.id].openBacklogPct}% متراكم مفتوح · SLA ${activeBorough.slaCompliancePct}%`
+                      : `${OFFICIAL_2026_BOROUGHS[activeBorough.id].openBacklogPct}% open backlog · ${activeBorough.slaCompliancePct}% SLA`
+                    : language === 'ar'
                     ? 'نسبة البلاغات المغلقة من إجمالي بلاغات 311'
                     : 'Share of closed tickets out of total 311 tickets'}
                 </p>
@@ -830,7 +997,15 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   {language === 'ar' ? 'ساعة' : 'hrs'}
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  {language === 'ar'
+                  {isCitizen
+                    ? language === 'ar'
+                      ? `الوسيط ${CITIZEN_2026_BOROUGHS[activeBorough.id].medianResolutionHrs.toFixed(2)} ساعة`
+                      : `Median ${CITIZEN_2026_BOROUGHS[activeBorough.id].medianResolutionHrs.toFixed(2)} hrs`
+                    : isOfficial
+                    ? language === 'ar'
+                      ? `الوسيط ${OFFICIAL_2026_BOROUGHS[activeBorough.id].medianResolutionHrs.toFixed(2)} ساعة`
+                      : `Median ${OFFICIAL_2026_BOROUGHS[activeBorough.id].medianResolutionHrs.toFixed(2)} hrs`
+                    : language === 'ar'
                     ? 'متوسط الوقت من فتح البلاغ حتى إغلاقه (بالساعات)'
                     : 'Average time from creation to closure (hrs)'}
                 </p>
@@ -933,8 +1108,8 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={140}
-                    max={360}
+                    min={isOfficial ? 180 : 140}
+                    max={isOfficial ? 480 : 360}
                     step={2}
                     value={totalCrews}
                     onChange={(e) => setTotalCrews(Number(e.target.value))}
@@ -1082,7 +1257,12 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                     {language === 'ar' ? 'نسبة الالتزام بـ SLA' : 'Public SLA Rate'}
                   </div>
                   <div className="mt-1 text-lg font-bold text-[#059669] dark:text-[#10B981] tabular-nums">
-                    {activeBorough.slaCompliancePct}%
+                    {activeBorough.slaCompliancePct.toFixed(1)}%
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400">
+                    {language === 'ar'
+                      ? `المدينة ${CITIZEN_2026_CORE.slaCompliancePct}% · الوسيط ${CITIZEN_2026_BOROUGHS[activeBorough.id].medianResolutionHrs.toFixed(2)} س`
+                      : `Citywide ${CITIZEN_2026_CORE.slaCompliancePct}% · Median ${CITIZEN_2026_BOROUGHS[activeBorough.id].medianResolutionHrs.toFixed(2)}h`}
                   </div>
                 </div>
                 <div className="p-3 rounded-md bg-slate-50 dark:bg-[#090D16] border border-slate-200 dark:border-slate-800">
@@ -1091,6 +1271,11 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   </div>
                   <div className="mt-1 text-lg font-bold text-[#0F172A] dark:text-white tabular-nums">
                     {visibleTickets.length}
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400">
+                    {language === 'ar'
+                      ? `${activeBorough.openTickets.toLocaleString()} مفتوح (${CITIZEN_2026_BOROUGHS[activeBorough.id].openBacklogPct}%)`
+                      : `${activeBorough.openTickets.toLocaleString()} open (${CITIZEN_2026_BOROUGHS[activeBorough.id].openBacklogPct}%)`}
                   </div>
                 </div>
               </div>
@@ -1236,7 +1421,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                       {b.openTickets.toLocaleString()}
                     </td>
                     <td className="py-3.5 px-4 text-end font-mono-tabular font-semibold text-[#10B981]">
-                      {b.resolutionRatePct.toFixed(1)}%
+                      {b.resolutionRatePct.toFixed(isCitizen || isOfficial ? 2 : 1)}%
                     </td>
                     <td className="py-3.5 px-4 text-end font-mono-tabular text-slate-600 dark:text-slate-300">
                       {b.avgWaitTimeHrs} {language === 'ar' ? 'ساعة' : 'hrs'}
