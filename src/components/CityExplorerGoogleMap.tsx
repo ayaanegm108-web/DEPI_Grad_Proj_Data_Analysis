@@ -414,7 +414,7 @@ export const CityExplorerGoogleMap: React.FC<CityExplorerGoogleMapProps> = ({
                   <button
                     type="button"
                     onClick={() => setPhotoModalOpen(true)}
-                    className="group inline-flex items-center gap-2.5 p-1.5 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] hover:border-[#38BDF8]/60 transition-colors cursor-pointer"
+                    className="group inline-flex items-center gap-2.5 p-1.5 pe-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F172A] hover:border-[#38BDF8]/60 transition-colors cursor-pointer"
                   >
                     <div className="relative w-16 h-11 rounded overflow-hidden border border-slate-300 dark:border-slate-700 shrink-0">
                       <img

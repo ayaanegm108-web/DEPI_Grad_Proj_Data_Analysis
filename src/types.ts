@@ -89,6 +89,32 @@ export interface CivicTicket {
   };
 }
 
+export type AiTriagePriority = 'Critical' | 'High' | 'Medium' | 'Low';
+
+export type AiServiceSector =
+  | 'Roads & Traffic'
+  | 'Housing & Buildings'
+  | 'Public Health & Environment'
+  | 'Water & Sewer';
+
+export interface AiTriageDecision {
+  ticketId: string;
+  priorityLevel: AiTriagePriority;
+  priorityScore: number;
+  serviceSector: AiServiceSector;
+  confidenceScore: number;
+  recommendedAgency: string;
+  recommendedUnit: string;
+  rationale: string;
+  signals: {
+    lifeSafetyRisk: number;
+    infrastructureOutage: number;
+    communityImpact: number;
+  };
+  model: string;
+  evaluatedAt: string;
+}
+
 export interface ContactAccessAuditEntry {
   id: string;
   ticketId: string;

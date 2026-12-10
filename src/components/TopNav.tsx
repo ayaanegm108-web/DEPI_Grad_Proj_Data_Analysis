@@ -20,6 +20,10 @@ import {
   CheckCircle2,
   MapPin,
   CheckCheck,
+  LogIn,
+  LogOut,
+  Loader2,
+  CloudCheck,
 } from 'lucide-react';
 import {
   AccentTheme,
@@ -30,8 +34,15 @@ import {
   ThemeSettings,
   UserProfile,
 } from '../types';
-import { NYC_LANGUAGES, TRANSLATIONS } from '../i18n';
+import {
+  getFirebaseAuthStrings,
+  getUiStrings,
+  isRtlLanguage,
+  NYC_LANGUAGES,
+  TRANSLATIONS,
+} from '../i18n';
 import { useCityData } from '../context/CityDataContext';
+import { useFirebase } from '../context/FirebaseContext';
 import { CORONA_SPARKING_WIRE_HAZARD } from '../data/civicFeaturesData';
 import { CITIZEN_2026_CORE } from '../data/citizen2026Baseline';
 import { OFFICIAL_2026_CORE } from '../data/official2026Baseline';
@@ -150,7 +161,16 @@ export const TopNav: React.FC<TopNavProps> = ({
   onUpdateTheme,
 }) => {
   const t = TRANSLATIONS[theme.language];
-  const isAr = theme.language === 'ar';
+  const ui = getUiStrings(theme.language);
+  const authStrings = getFirebaseAuthStrings(theme.language);
+  const isAr = isRtlLanguage(theme.language);
+  const {
+    user: firebaseUser,
+    authBusy,
+    authError,
+    signInWithGoogle,
+    signOutUser,
+  } = useFirebase();
   const {
     metrics,
     statsOverride,
@@ -211,34 +231,34 @@ export const TopNav: React.FC<TopNavProps> = ({
     ? [
         {
           id: 'official_overview',
-          label: isAr ? 'الرئيسية والمؤشرات' : 'Executive Overview',
+          label: ui.officialNav.explorer,
         },
         {
           id: 'analytics',
-          label: isAr ? 'مركز التحليلات والملخصات' : 'Analytics Summary Hub',
+          label: ui.officialNav.analytics,
         },
         {
           id: 'official_dispatch',
-          label: isAr ? 'إدارة البلاغات الحية' : 'Live Dispatch & Triage',
+          label: ui.officialNav.dispatch,
         },
         {
           id: 'official_settings',
-          label: isAr ? 'إعدادات الجهة والمساعد' : 'Agency & Copilot Settings',
+          label: ui.officialNav.account,
         },
       ]
     : isResearcher
     ? [
         {
           id: 'researcher_trends',
-          label: isAr ? 'مستكشف البيانات والأنماط' : 'Data Explorer & Trends',
+          label: ui.researcherNav.trends,
         },
         {
           id: 'researcher_schema',
-          label: isAr ? 'مختبر البيانات ومخطط النجمة' : 'Dataset & Star Schema Lab',
+          label: ui.researcherNav.schema,
         },
         {
           id: 'analytics',
-          label: isAr ? 'مركز تحليلات Power BI' : 'Power BI Analytics Hub',
+          label: ui.researcherNav.analytics,
         },
       ]
     : [
@@ -384,9 +404,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 
             {notifMenuOpen && (
               <div
-                className={`absolute top-full mt-2.5 w-[330px] sm:w-[390px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200/85 dark:border-slate-700/80 bg-white/95 dark:bg-[#0B1222]/95 backdrop-blur-xl shadow-2xl shadow-slate-900/20 dark:shadow-black/60 z-50 overflow-hidden ${
-                  isAr ? 'left-0' : 'right-0'
-                }`}
+                className="absolute top-full end-0 mt-2.5 w-[330px] sm:w-[390px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200/85 dark:border-slate-700/80 bg-white/95 dark:bg-[#0B1222]/95 backdrop-blur-xl shadow-2xl shadow-slate-900/20 dark:shadow-black/60 z-50 overflow-hidden"
               >
                 {/* Dropdown Header */}
                 <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800/90 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#0F172A]/75">
@@ -581,14 +599,65 @@ export const TopNav: React.FC<TopNavProps> = ({
               }`}
             >
               <CitizenAvatar
-                avatar={profile.avatar}
-                avatarDataUrl={profile.avatarDataUrl}
-                avatarPresetId={profile.avatarPresetId}
-                fullName={profile.fullName}
+                avatar={firebaseUser?.photoURL || profile.avatar}
+                avatarDataUrl={firebaseUser?.photoURL ? undefined : profile.avatarDataUrl}
+                avatarPresetId={firebaseUser?.photoURL ? undefined : profile.avatarPresetId}
+                fullName={firebaseUser?.displayName || profile.fullName}
                 size="sm"
               />
               <span className="hidden sm:inline text-xs font-semibold max-w-[120px] truncate">
-                {profile.fullName || t.roleCitizen}
+                {firebaseUser?.displayName || profile.fullName || t.roleCitizen}
+              </span>
+            </button>
+          )}
+
+          {/* Optional Google Sign-In / Signed-In Account Chip (Non-blocking Guest Access) */}
+          {firebaseUser ? (
+            <div className="hidden md:inline-flex items-center gap-1.5 ps-1.5 pe-2 py-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 text-[#0F172A] dark:text-white shrink-0">
+              {firebaseUser.photoURL ? (
+                <img
+                  src={firebaseUser.photoURL}
+                  alt={firebaseUser.displayName || 'Google account'}
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 rounded-full object-cover border border-emerald-500/40 shrink-0"
+                />
+              ) : (
+                <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                  {(firebaseUser.displayName || firebaseUser.email || 'U').charAt(0).toUpperCase()}
+                </span>
+              )}
+              <span className="text-[11px] font-semibold max-w-[96px] truncate">
+                {firebaseUser.displayName?.split(' ')[0] || firebaseUser.email}
+              </span>
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={() => void signOutUser()}
+                title={authStrings.signOutBtn}
+                aria-label={authStrings.signOutBtn}
+                className="p-1 rounded hover:bg-emerald-500/20 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {authBusy ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <LogOut className="w-3 h-3" />
+                )}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => void signInWithGoogle()}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-[#0F172A] dark:text-slate-100 hover:border-emerald-500/60 hover:bg-emerald-50/50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              {authBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#10B981]" />
+              ) : (
+                <LogIn className="w-3.5 h-3.5 text-[#10B981]" />
+              )}
+              <span>
+                {authBusy ? authStrings.signingInBtn : authStrings.signInGoogleBtn}
               </span>
             </button>
           )}
@@ -608,7 +677,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           >
             <activeRoleMeta.icon className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
             <span className="hidden xl:inline text-[11px] font-normal text-slate-400">
-              {isAr ? 'الدور:' : 'Role:'}
+              {ui.roleLabel}:
             </span>
             <span className="text-[#38BDF8] font-semibold truncate">
               {activeRoleShort}
@@ -618,27 +687,21 @@ export const TopNav: React.FC<TopNavProps> = ({
 
           {roleMenuOpen && (
             <div
-              className={`absolute top-full mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-xl z-50 overflow-hidden ${
-                theme.language === 'ar' ? 'left-0' : 'right-0'
-              }`}
+              className="absolute top-full end-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-xl z-50 overflow-hidden"
             >
               <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <div>
                   <div className="text-xs font-semibold text-[#0F172A] dark:text-white">
-                    {theme.language === 'ar'
-                      ? 'تبديل الدور التشغيلي'
-                      : 'Switch Active Workspace Role'}
+                    {ui.switchRoleHeader}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {theme.language === 'ar'
-                      ? 'يتحكم في الصلاحيات والمحاكيات المتاحة'
-                      : 'Controls visible simulators, PDFs & datasets'}
+                    {ui.roles[activeRole].summary}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setRoleMenuOpen(false)}
-                  aria-label={isAr ? 'إغلاق قائمة الأدوار' : 'Close role menu'}
+                  aria-label={ui.close}
                   className="p-1 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -649,6 +712,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                 {ROLE_OPTIONS.map((roleOpt) => {
                   const Icon = roleOpt.icon;
                   const isCurrent = activeRole === roleOpt.id;
+                  const roleCopy = ui.roles[roleOpt.id];
                   return (
                     <button
                       key={roleOpt.id}
@@ -673,14 +737,14 @@ export const TopNav: React.FC<TopNavProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[#0F172A] dark:text-white">
-                            {theme.language === 'ar' ? roleOpt.labelAr : roleOpt.label}
+                            {roleCopy.label}
                           </span>
                           {isCurrent && (
                             <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
                           )}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
-                          {theme.language === 'ar' ? roleOpt.summaryAr : roleOpt.summary}
+                          {roleCopy.summary}
                         </div>
                       </div>
                     </button>
@@ -688,8 +752,98 @@ export const TopNav: React.FC<TopNavProps> = ({
                 })}
               </div>
 
-              {!isResearcher && (
-                <div className="p-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16]/70">
+              {/* Google Auth & Cloud Sync Controls inside Role Switcher */}
+              <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#0B1221] space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
+                  <span>{authStrings.authAccountSection}</span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-semibold normal-case ${
+                      firebaseUser
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-[#10B981]'
+                        : 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {firebaseUser && <CloudCheck className="w-3 h-3" />}
+                    <span>
+                      {firebaseUser
+                        ? authStrings.cloudSyncedBadge
+                        : authStrings.guestDemoBadge}
+                    </span>
+                  </span>
+                </div>
+
+                {firebaseUser ? (
+                  <div className="p-2.5 rounded-lg border border-emerald-500/30 bg-white dark:bg-[#0F1624] space-y-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {firebaseUser.photoURL ? (
+                        <img
+                          src={firebaseUser.photoURL}
+                          alt={firebaseUser.displayName || 'Google user'}
+                          referrerPolicy="no-referrer"
+                          className="w-8 h-8 rounded-full object-cover border border-emerald-500/40 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                          {(firebaseUser.displayName || firebaseUser.email || 'U')
+                            .charAt(0)
+                            .toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-[#0F172A] dark:text-white truncate">
+                          {firebaseUser.displayName || authStrings.signedInAs}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {firebaseUser.email}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                      {authStrings.prefsSyncedHint}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => {
+                        void signOutUser();
+                        setRoleMenuOpen(false);
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] hover:border-rose-500/50 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>{authStrings.signOutBtn}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => void signInWithGoogle()}
+                      className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-[#10B981] hover:bg-[#059669] text-[#06130E] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {authBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <LogIn className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {authBusy
+                          ? authStrings.signingInBtn
+                          : authStrings.signInGoogleBtn}
+                      </span>
+                    </button>
+                    {authError && (
+                      <div className="text-[11px] text-rose-600 dark:text-rose-400 px-1 leading-snug">
+                        {authError === 'popup_blocked'
+                          ? authStrings.authPopupBlocked
+                          : authStrings.authGenericError}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!isResearcher && (
                   <button
                     type="button"
                     onClick={() =>
@@ -701,25 +855,23 @@ export const TopNav: React.FC<TopNavProps> = ({
                       <UserCog className="w-3.5 h-3.5 text-[#38BDF8]" />
                       <span>
                         {isOfficial
-                          ? isAr
-                            ? 'إعدادات الجهة والمساعد الذكي'
-                            : 'Agency & Copilot Settings'
+                          ? ui.officialNav.account
                           : t.navAccount}
                       </span>
                     </span>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {isAr ? 'الإعدادات' : 'Settings'}
+                      {ui.active}
                     </span>
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
 
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label={isAr ? 'فتح قائمة التنقل' : 'Toggle navigation menu'}
+            aria-label={ui.toggleMenuAria}
             className="lg:hidden p-2 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -727,46 +879,33 @@ export const TopNav: React.FC<TopNavProps> = ({
         </div>
       </header>
 
-      {/* Workspace Utility Strip: Active Role Summary + Dark Mode + EN/AR RTL + Theme/Font Customizer */}
+      {/* Workspace Utility Strip: Active Role Summary + Dark Mode + 10 Languages + Theme/Font Customizer */}
       <div className="bg-slate-100/80 dark:bg-[#0D1322] border-t border-slate-200 dark:border-slate-800/80">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="min-w-0 flex-1 text-slate-600 dark:text-slate-400 font-medium flex items-center gap-2">
             <span className="truncate">
               {isCitizen
-                ? theme.language === 'ar'
-                  ? `بوابة نيويورك 311 · ${(
-                      CITIZEN_2026_CORE.totalRequests + metrics.newlySubmittedCount
-                    ).toLocaleString()} سجل موثق (${
-                      CITIZEN_2026_CORE.shortTotalLabel
-                    }) · الدور النشط: ${activeRoleMeta.labelAr}`
-                  : `NYC 311 Urban Intelligence · ${(
-                      CITIZEN_2026_CORE.totalRequests + metrics.newlySubmittedCount
-                    ).toLocaleString()} Verified Records (${
-                      CITIZEN_2026_CORE.shortTotalLabel
-                    }) · Active Role: ${activeRoleMeta.label}`
+                ? `${ui.utilityPrefix} · ${(
+                    CITIZEN_2026_CORE.totalRequests + metrics.newlySubmittedCount
+                  ).toLocaleString()} (${CITIZEN_2026_CORE.shortTotalLabel}) · ${
+                    ui.activeRolePrefix
+                  }: ${ui.roles.citizen.label}`
                 : isOfficial
-                ? theme.language === 'ar'
-                  ? `بوابة نيويورك 311 · ${officialTotalRecords.toLocaleString()} سجل موثق (${
-                      OFFICIAL_2026_CORE.shortTotalCompact
-                    }) · الدور النشط: ${activeRoleMeta.labelAr}`
-                  : `NYC 311 Urban Intelligence · ${officialTotalRecords.toLocaleString()} Verified Records (${
-                      OFFICIAL_2026_CORE.shortTotalCompact
-                    }) · Active Role: ${activeRoleMeta.label}`
-                : theme.language === 'ar'
-                ? `بوابة نيويورك 311 · ${metrics.totalRequests.toLocaleString()} سجل موثق · الدور النشط: ${activeRoleMeta.labelAr}`
-                : `NYC 311 Urban Intelligence · ${metrics.totalRequests.toLocaleString()} Verified Records · Active Role: ${activeRoleMeta.label}`}
+                ? `${ui.utilityPrefix} · ${officialTotalRecords.toLocaleString()} (${
+                    OFFICIAL_2026_CORE.shortTotalCompact
+                  }) · ${ui.activeRolePrefix}: ${ui.roles.official.label}`
+                : `${ui.utilityPrefix} · ${metrics.totalRequests.toLocaleString()} (3.60M) · ${
+                    ui.activeRolePrefix
+                  }: ${ui.roles.researcher.label}`}
             </span>
             {isCitizen || isOfficial ? (
               <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono-tabular font-semibold text-emerald-700 dark:text-[#10B981] shrink-0">
-                {theme.language === 'ar'
-                  ? 'مزامنة 2026 مباشرة'
-                  : '2026 Live Sync'}
+                {ui.liveSync2026}
               </span>
             ) : (
               metrics.newlySubmittedCount > 0 && (
                 <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono-tabular font-semibold text-emerald-700 dark:text-[#10B981] shrink-0">
-                  +{metrics.newlySubmittedCount}{' '}
-                  {theme.language === 'ar' ? 'حي' : 'live'}
+                  +{metrics.newlySubmittedCount} {ui.live}
                 </span>
               )
             )}
@@ -809,20 +948,16 @@ export const TopNav: React.FC<TopNavProps> = ({
 
               {langMenuOpen && (
                 <div
-                  className={`absolute top-full mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-xl z-50 overflow-hidden ${
-                    theme.language === 'ar' ? 'left-0' : 'right-0'
-                  }`}
+                  className="absolute top-full end-0 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-xl z-50 overflow-hidden"
                 >
                   <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      {isAr ? 'لغات نيويورك العشر' : 'NYC Top 10 Languages'}
+                      {ui.languageMenuTitle}
                     </span>
                     <button
                       type="button"
                       onClick={() => setLangMenuOpen(false)}
-                      aria-label={
-                        isAr ? 'إغلاق قائمة اللغات' : 'Close language menu'
-                      }
+                      aria-label={ui.close}
                       className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -882,19 +1017,17 @@ export const TopNav: React.FC<TopNavProps> = ({
 
             {!isCitizen && customizerOpen && (
               <div
-                className={`absolute top-full mt-2 w-80 max-w-[calc(100vw-2rem)] p-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-lg z-50 ${
-                  theme.language === 'ar' ? 'left-0' : 'right-0'
-                }`}
+                className="absolute top-full end-0 mt-2 w-80 max-w-[calc(100vw-2rem)] p-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-lg z-50"
               >
                 <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200 dark:border-slate-800">
                   <span className="font-semibold text-sm text-[#0F172A] dark:text-white">
-                    {theme.language === 'ar' ? 'تخصيص المظهر والخطوط' : 'Theme & Typography'}
+                    {ui.themeMenuTitle}
                   </span>
                   <button
                     type="button"
                     onClick={() => setCustomizerOpen(false)}
                     className="p-1 rounded text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
-                    aria-label={isAr ? 'إغلاق تخصيص المظهر' : 'Close customizer'}
+                    aria-label={ui.close}
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -903,7 +1036,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                 <div className="space-y-4">
                   <div>
                     <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                      {theme.language === 'ar' ? 'لون التركيز المؤسسي' : 'Civic Accent Palette'}
+                      {ui.accentPalette}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       {ACCENT_OPTIONS.map((opt) => (
@@ -934,7 +1067,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 
                   <div>
                     <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                      {theme.language === 'ar' ? 'نوع الخط' : 'Typography Pairing'}
+                      {ui.typographyPairing}
                     </div>
                     <div className="space-y-1.5">
                       {FONT_PRESETS.map((fp) => (
@@ -961,7 +1094,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 
                   <div>
                     <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                      {theme.language === 'ar' ? 'حجم القراءة' : 'Reading Scale'}
+                      {ui.readingScale}
                     </div>
                     <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
                       {FONT_SCALES.map((sc) => (

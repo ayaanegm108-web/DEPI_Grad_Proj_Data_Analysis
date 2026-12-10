@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Language } from '../types';
 import { useCityData } from '../context/CityDataContext';
+import { getUiStrings } from '../i18n';
 
 interface ResearcherSchemaLabPageProps {
   language: Language;
@@ -291,6 +292,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
   language,
 }) => {
   const isAr = language === 'ar';
+  const ui = getUiStrings(language);
   const { boroughs, tickets } = useCityData();
   const [activeTableId, setActiveTableId] = useState<SchemaTableId>('Fact-NYC311-Rwquests');
   const [activeStageIdx, setActiveStageIdx] = useState<number>(2);
@@ -432,17 +434,13 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800">
         <div>
           <p className="text-xs font-medium text-[#059669] dark:text-[#10B981]">
-            {isAr
-              ? 'مختبر هندسة البيانات (2026 فقط) · 3,598,826 سجل موثق · Fact-NYC311-Rwquests + 4 أبعاد + Live_Web_Reports'
-              : 'Data Engineering & Modeling Lab (2026 Only) · 3,598,826 Verified Rows · 1 Fact + 4 Dimensions + Live Feed'}
+            {ui.schemaBadge}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
-            {isAr ? 'مختبر البيانات ومخطط النجمة' : 'Dataset & Star Schema Lab'}
+            {ui.schemaTitle}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {isAr
-              ? 'توثيق تفاعلي لنموذج النجمة (NYC 311)، وبنية خط البيانات (GitHub Actions + Power Query)، وتصدير عينات CSV وJSON نظيفة.'
-              : 'Interactive NYC 311 Star Schema documentation, automated GitHub Actions + Power Query ETL lineage, and reproducible CSV/JSON exports.'}
+            {ui.schemaSubtitle}
           </p>
         </div>
 
@@ -454,7 +452,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-[#06130E] transition-colors whitespace-nowrap cursor-pointer"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>{isAr ? 'تصدير عينة الحقائق (CSV)' : 'Fact Sample (.CSV)'}</span>
+            <span>{ui.schemaExportIncidentCsv}</span>
           </button>
           <button
             type="button"
@@ -470,7 +468,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-amber-500" />
-            <span>{isAr ? 'الأحياء والعدالة (CSV)' : 'Borough Equity (.CSV)'}</span>
+            <span>{ui.schemaExportBoroughCsv}</span>
           </button>
           <button
             type="button"
@@ -478,7 +476,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-[#0F172A] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Database className="w-3.5 h-3.5 text-[#10B981]" />
-            <span>{isAr ? 'قاموس المخطط (JSON)' : 'Schema Spec (.JSON)'}</span>
+            <span>{ui.schemaExportSchemaJson}</span>
           </button>
         </div>
       </div>
@@ -501,7 +499,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-[#38BDF8]" />
               <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
-                {isAr ? 'هيكل نموذج النجمة' : 'Interactive Star Schema Model'}
+                {ui.schemaTopologyTitle}
               </h2>
             </div>
             <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
@@ -619,9 +617,9 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
             <table className="w-full text-xs text-start border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] text-slate-500 dark:text-slate-400">
-                  <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'العمود' : 'Column'}</th>
-                  <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'النوع' : 'Type'}</th>
-                  <th className="py-2.5 px-4 text-start font-medium">{isAr ? 'قاعدة التنظيف / العلاقة' : 'Cleaning Rule & Lineage'}</th>
+                  <th className="py-2.5 px-4 text-start font-medium">{ui.schemaColName}</th>
+                  <th className="py-2.5 px-4 text-start font-medium">{ui.schemaColType}</th>
+                  <th className="py-2.5 px-4 text-start font-medium">{ui.schemaColRule}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -657,7 +655,7 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
           {/* Sample JSON Record Preview */}
           <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#090D16]">
             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
-              {isAr ? 'نموذج سجل مُتحقَّق منه (JSON)' : 'Validated Sample Record (JSON)'}
+              {ui.schemaSampleRowTitle}
             </div>
             <pre
               dir="ltr"
@@ -676,14 +674,10 @@ export const ResearcherSchemaLabPage: React.FC<ResearcherSchemaLabPageProps> = (
             <Workflow className="w-4 h-4 text-amber-500" />
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
-                {isAr
-                  ? 'معمارية خط البيانات المؤتمت (GitHub Actions + Power Query)'
-                  : 'Automated Data Pipeline Architecture (GitHub Actions + Power Query)'}
+                {ui.schemaPipelineTitle}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isAr
-                  ? 'اضغط على أي مرحلة لعرض مواصفات التحويل والتنظيف المطبّقة على 3,598,826 سجل موثق (3.60M).'
-                  : 'Select any ETL stage to inspect transformation specs applied across the 3,598,826 (3.60M) Verified Records corpus.'}
+                {ui.schemaPipelineSubtitle}
               </p>
             </div>
           </div>

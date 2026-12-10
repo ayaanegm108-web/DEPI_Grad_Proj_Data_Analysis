@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpDown,
+  Bookmark,
+  BookmarkCheck,
   Building2,
   CheckCircle2,
   Clock,
@@ -8,9 +11,11 @@ import {
   EyeOff,
   FileCheck2,
   FileDown,
+  Gauge,
   GitMerge,
   Image as ImageIcon,
   Layers,
+  Loader2,
   Lock,
   Mail,
   MapPin,
@@ -21,20 +26,45 @@ import {
   Search,
   Shield,
   ShieldCheck,
+  Sparkles,
   Truck,
   Users,
   X,
 } from 'lucide-react';
-import { BoroughId, CivicTicket, Language, PageId } from '../types';
+import {
+  AiTriageDecision,
+  AiTriagePriority,
+  BoroughId,
+  CivicTicket,
+  IncidentCategory,
+  Language,
+  PageId,
+} from '../types';
 import { BOROUGH_DATA, CATEGORY_META, haversineMeters } from '../data/nycData';
 import { useCityData } from '../context/CityDataContext';
 import { OFFICIAL_2026_CORE } from '../data/official2026Baseline';
-import { localizeSeverity, localizeStatus } from '../i18n';
+import {
+  getDispatchTriageStrings,
+  getFirebaseAuthStrings,
+  getUiStrings,
+  localizeSeverity,
+  localizeStatus,
+} from '../i18n';
 import { computeTicketSla, SlaHealthStatus } from '../utils/slaUtils';
 import {
   downloadDispatchSummaryPdf,
   downloadIncidentReportPdf,
 } from '../utils/generateIncidentPdf';
+import {
+  AiDispatchTriagePanel,
+  getPriorityBadgeClasses,
+  SandboxReportDraft,
+} from '../components/AiDispatchTriagePanel';
+import {
+  SavedFilterPresetDoc,
+  useFirebase,
+} from '../context/FirebaseContext';
+import { SavedWatchlistPresetsPanel } from '../components/SavedWatchlistPresetsPanel';
 
 interface OfficialDispatchPageProps {
   language: Language;
@@ -74,12 +104,49 @@ function normalizeAgencyCode(agency: string): string {
   return 'NYPD';
 }
 
+function mapSeverityToPriority(severity: CivicTicket['severity']): AiTriagePriority {
+  if (severity === 'Critical') return 'Critical';
+  if (severity === 'High') return 'High';
+  return 'Medium';
+}
+
+function baseSeverityRank(severity: CivicTicket['severity']): number {
+  if (severity === 'Critical') return 85;
+  if (severity === 'High') return 60;
+  return 35;
+}
+
+function inferCategoryFromDecision(decision: AiTriageDecision): IncidentCategory {
+  if (decision.recommendedAgency === 'FDNY') return 'gas_leak';
+  if (decision.recommendedAgency === 'ConEd') return 'electrical_wire';
+  if (decision.recommendedAgency === 'DEP') return 'flooded_manhole';
+  if (decision.recommendedAgency === 'HPD') return 'housing_heat';
+  if (decision.recommendedAgency === 'DSNY') return 'sanitation';
+  if (decision.recommendedAgency === 'DOT') return 'street_infrastructure';
+  if (decision.serviceSector === 'Water & Sewer') return 'flooded_manhole';
+  if (decision.serviceSector === 'Housing & Buildings') return 'housing_heat';
+  if (decision.serviceSector === 'Public Health & Environment') return 'noise_complaint';
+  return 'street_infrastructure';
+}
+
+type DispatchSortMode = 'priority_score' | 'confidence_score' | 'report_time';
+
 export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
   language,
   officialProfile,
   onNavigate,
 }) => {
   const isAr = language === 'ar';
+  const ui = getUiStrings(language);
+  const triageStrings = getDispatchTriageStrings(language);
+  const authStrings = getFirebaseAuthStrings(language);
+  const {
+    user: firebaseUser,
+    isTicketBookmarked,
+    toggleTicketBookmark,
+    saveFilterPreset,
+    signInWithGoogle,
+  } = useFirebase();
   const {
     tickets,
     updateTicketStatus,
@@ -95,8 +162,13 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [boroughFilter, setBoroughFilter] = useState<BoroughId | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [severityFilter, setSeverityFilter] = useState<string>('all');
+  const [priorityFilter, setPriorityFilter] = useState<AiTriagePriority | 'all'>('all');
+  const [sortMode, setSortMode] = useState<DispatchSortMode>('priority_score');
   const [slaFilter, setSlaFilter] = useState<SlaHealthStatus | 'all'>('all');
+  const [triageDecisions, setTriageDecisions] = useState<Record<string, AiTriageDecision>>({});
+  const [isBatchScoring, setIsBatchScoring] = useState(false);
+  const [scoringTicketIds, setScoringTicketIds] = useState<Record<string, boolean>>({});
+  const [triageError, setTriageError] = useState<string | null>(null);
   const [mergeRadiusM, setMergeRadiusM] = useState<200 | 500>(200);
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [exportingTicketId, setExportingTicketId] = useState<string | null>(null);
@@ -179,30 +251,257 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
 
   const filteredTickets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return tickets.filter((tk) => {
+    const matched = tickets.filter((tk) => {
       if (boroughFilter !== 'all' && tk.borough !== boroughFilter) return false;
       if (statusFilter !== 'all' && tk.status !== statusFilter) return false;
-      if (severityFilter !== 'all' && tk.severity !== severityFilter) return false;
+      if (priorityFilter !== 'all') {
+        const effectivePriority =
+          triageDecisions[tk.id]?.priorityLevel ?? mapSeverityToPriority(tk.severity);
+        if (effectivePriority !== priorityFilter) return false;
+      }
       if (slaFilter !== 'all' && ticketSlaMap[tk.id]?.status !== slaFilter) {
         return false;
       }
       if (!q) return true;
+      const aiSector = triageDecisions[tk.id]?.serviceSector?.toLowerCase() ?? '';
+      const aiAgency = triageDecisions[tk.id]?.recommendedAgency?.toLowerCase() ?? '';
       return (
         tk.id.toLowerCase().includes(q) ||
         tk.title.toLowerCase().includes(q) ||
         tk.address.toLowerCase().includes(q) ||
-        tk.agency.toLowerCase().includes(q)
+        tk.agency.toLowerCase().includes(q) ||
+        aiSector.includes(q) ||
+        aiAgency.includes(q)
       );
+    });
+
+    return [...matched].sort((a, b) => {
+      const decA = triageDecisions[a.id];
+      const decB = triageDecisions[b.id];
+      const timeA = a.createdAtMs ?? 0;
+      const timeB = b.createdAtMs ?? 0;
+
+      if (sortMode === 'priority_score') {
+        const scoreA = decA ? decA.priorityScore : baseSeverityRank(a.severity);
+        const scoreB = decB ? decB.priorityScore : baseSeverityRank(b.severity);
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        if (Boolean(decB) !== Boolean(decA)) return decB ? 1 : -1;
+        return timeB - timeA;
+      }
+
+      if (sortMode === 'confidence_score') {
+        const confA = decA ? decA.confidenceScore : -1;
+        const confB = decB ? decB.confidenceScore : -1;
+        if (confB !== confA) return confB - confA;
+        return timeB - timeA;
+      }
+
+      return timeB - timeA;
     });
   }, [
     tickets,
     searchQuery,
     boroughFilter,
     statusFilter,
-    severityFilter,
+    priorityFilter,
+    sortMode,
     slaFilter,
     ticketSlaMap,
+    triageDecisions,
   ]);
+
+  const callTriageApi = async (
+    payloadReports: Array<{
+      id: string;
+      title: string;
+      description?: string;
+      borough?: string;
+      address?: string;
+      category?: string;
+      confirmations?: number;
+      currentSeverity?: string;
+      currentAgency?: string;
+      createdAt?: string;
+    }>
+  ): Promise<AiTriageDecision[]> => {
+    const res = await fetch('/api/gemini/triage-decision', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reports: payloadReports,
+        language,
+      }),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new Error(
+        `Unexpected triage service response (HTTP ${res.status}). Please refresh and try again.`
+      );
+    }
+
+    const data = (await res.json()) as {
+      decisions?: AiTriageDecision[];
+      error?: string;
+    };
+
+    if (!res.ok) {
+      throw new Error(data.error || `AI triage request failed (HTTP ${res.status}).`);
+    }
+
+    if (!Array.isArray(data.decisions)) {
+      throw new Error('AI triage response did not include decision results.');
+    }
+
+    return data.decisions;
+  };
+
+  const handleRunBatchTriage = async () => {
+    if (isBatchScoring || tickets.length === 0) return;
+    setIsBatchScoring(true);
+    setTriageError(null);
+    try {
+      const targetSlice = tickets.slice(0, 25);
+      const decisions = await callTriageApi(
+        targetSlice.map((tk) => ({
+          id: tk.id,
+          title: tk.title,
+          description: tk.description,
+          borough: tk.borough,
+          address: tk.address,
+          category: tk.category,
+          confirmations: tk.confirmations,
+          currentSeverity: tk.severity,
+          currentAgency: tk.agency,
+          createdAt: tk.createdAt,
+        }))
+      );
+
+      setTriageDecisions((prev) => {
+        const next = { ...prev };
+        for (const d of decisions) {
+          next[d.ticketId] = d;
+        }
+        return next;
+      });
+      setSortMode('priority_score');
+      triggerToast(
+        triageStrings.batchDoneToast.replace('{count}', String(decisions.length))
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to score tickets right now.';
+      setTriageError(msg);
+    } finally {
+      setIsBatchScoring(false);
+    }
+  };
+
+  const handleScoreSingleTicket = async (ticket: CivicTicket) => {
+    if (scoringTicketIds[ticket.id]) return;
+    setScoringTicketIds((prev) => ({ ...prev, [ticket.id]: true }));
+    setTriageError(null);
+    try {
+      const decisions = await callTriageApi([
+        {
+          id: ticket.id,
+          title: ticket.title,
+          description: ticket.description,
+          borough: ticket.borough,
+          address: ticket.address,
+          category: ticket.category,
+          confirmations: ticket.confirmations,
+          currentSeverity: ticket.severity,
+          currentAgency: ticket.agency,
+          createdAt: ticket.createdAt,
+        },
+      ]);
+      if (decisions[0]) {
+        setTriageDecisions((prev) => ({ ...prev, [ticket.id]: decisions[0] }));
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to score this ticket.';
+      setTriageError(msg);
+    } finally {
+      setScoringTicketIds((prev) => ({ ...prev, [ticket.id]: false }));
+    }
+  };
+
+  const handleScoreCustomReport = async (
+    draft: SandboxReportDraft
+  ): Promise<AiTriageDecision | null> => {
+    setTriageError(null);
+    try {
+      const tempId = `SANDBOX-${Date.now()}`;
+      const decisions = await callTriageApi([
+        {
+          id: tempId,
+          title: draft.title,
+          description: draft.description,
+          borough: draft.borough,
+          address: draft.address,
+          confirmations: 1,
+        },
+      ]);
+      return decisions[0] ?? null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to score sample report.';
+      setTriageError(msg);
+      return null;
+    }
+  };
+
+  const handleAddSandboxToQueue = async (
+    draft: SandboxReportDraft,
+    decision: AiTriageDecision
+  ) => {
+    const bMeta = BOROUGH_DATA.find((b) => b.id === draft.borough) ?? BOROUGH_DATA[0];
+    const mappedSeverity: CivicTicket['severity'] =
+      decision.priorityLevel === 'Critical'
+        ? 'Critical'
+        : decision.priorityLevel === 'High'
+        ? 'High'
+        : 'Moderate';
+
+    const outcome = await submitComplaint(
+      {
+        title: draft.title,
+        description: draft.description || draft.title,
+        borough: draft.borough,
+        address: draft.address || `${bMeta.name}, NY`,
+        category: inferCategoryFromDecision(decision),
+        severity: mappedSeverity,
+        lat: Number((bMeta.centerLat + (Math.random() - 0.5) * 0.01).toFixed(6)),
+        lng: Number((bMeta.centerLng + (Math.random() - 0.5) * 0.01).toFixed(6)),
+        locationVerificationSource: 'preset',
+      },
+      { skipWebhook: true }
+    );
+
+    const createdId = outcome?.ticket?.id;
+    if (createdId) {
+      assignTicketAgency(createdId, decision.recommendedAgency);
+      setTriageDecisions((prev) => ({
+        ...prev,
+        [createdId]: {
+          ...decision,
+          ticketId: createdId,
+        },
+      }));
+      triggerToast(triageStrings.addedToQueueToast);
+    }
+  };
+
+  const handleApplyRecommendedAgency = (
+    ticket: CivicTicket,
+    decision: AiTriageDecision
+  ) => {
+    assignTicketAgency(ticket.id, decision.recommendedAgency);
+    triggerToast(
+      triageStrings.appliedActionToast
+        .replace('{agency}', decision.recommendedAgency)
+        .replace('{ticketId}', ticket.id)
+    );
+  };
 
   const handleAssignAgency = (ticket: CivicTicket, agency: string) => {
     assignTicketAgency(ticket.id, agency);
@@ -321,6 +620,98 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
     onNavigate('official_overview');
   };
 
+  const handleApplyDispatchPreset = (preset: SavedFilterPresetDoc) => {
+    const validBoroughs: Array<BoroughId | 'all'> = [
+      'all',
+      'manhattan',
+      'brooklyn',
+      'queens',
+      'bronx',
+      'staten_island',
+    ];
+    if (validBoroughs.includes(preset.borough as BoroughId | 'all')) {
+      setBoroughFilter(preset.borough as BoroughId | 'all');
+    }
+    if (preset.statusFilter) {
+      setStatusFilter(preset.statusFilter);
+    }
+    const validPriorities: Array<AiTriagePriority | 'all'> = [
+      'all',
+      'Critical',
+      'High',
+      'Medium',
+      'Low',
+    ];
+    if (validPriorities.includes(preset.priorityFilter as AiTriagePriority | 'all')) {
+      setPriorityFilter(preset.priorityFilter as AiTriagePriority | 'all');
+    }
+    const validSla: Array<SlaHealthStatus | 'all'> = [
+      'all',
+      'on_track',
+      'at_risk',
+      'breached',
+      'resolved',
+    ];
+    if (validSla.includes(preset.slaFilter as SlaHealthStatus | 'all')) {
+      setSlaFilter(preset.slaFilter as SlaHealthStatus | 'all');
+    }
+    const validSortModes: DispatchSortMode[] = [
+      'priority_score',
+      'confidence_score',
+      'report_time',
+    ];
+    if (validSortModes.includes(preset.sortMode as DispatchSortMode)) {
+      setSortMode(preset.sortMode as DispatchSortMode);
+    }
+    setSearchQuery(preset.searchQuery ?? '');
+  };
+
+  const handleSaveDispatchPreset = async (name: string): Promise<boolean> => {
+    return saveFilterPreset({
+      name,
+      scope: 'official_dispatch',
+      borough: boroughFilter,
+      statusFilter,
+      priorityFilter,
+      slaFilter,
+      sortMode,
+      searchQuery,
+    });
+  };
+
+  const handleToggleBookmark = async (ticket: CivicTicket) => {
+    if (!firebaseUser) {
+      await signInWithGoogle();
+      return;
+    }
+    const aiDecision = triageDecisions[ticket.id];
+    const priorityLevel = aiDecision
+      ? aiDecision.priorityLevel
+      : mapSeverityToPriority(ticket.severity);
+    const priorityScore = aiDecision
+      ? aiDecision.priorityScore
+      : baseSeverityRank(ticket.severity);
+
+    const outcome = await toggleTicketBookmark({
+      ticketId: ticket.id,
+      title: ticket.title,
+      borough: ticket.borough,
+      address: ticket.address,
+      priorityLevel,
+      priorityScore,
+      agency: aiDecision?.recommendedAgency ?? ticket.agency,
+      status: ticket.status,
+      note: aiDecision?.rationale ?? '',
+      savedRole: 'official',
+    });
+
+    if (outcome === 'added') {
+      triggerToast(authStrings.bookmarkAddedToast);
+    } else if (outcome === 'removed') {
+      triggerToast(authStrings.bookmarkRemovedToast);
+    }
+  };
+
   const handleOpenUnmaskModal = (ticket: CivicTicket) => {
     setUnmaskReason(
       isAr
@@ -390,12 +781,10 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
               : `Municipal Operations Console · ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} Records (${OFFICIAL_2026_CORE.shortTotalCompact}) · ${OFFICIAL_2026_CORE.resolutionRatePct}% Closure · ${OFFICIAL_2026_CORE.avgResolutionHrs}h Avg · ${OFFICIAL_2026_CORE.slaCompliancePct}% SLA`}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
-            {isAr ? 'إدارة البلاغات الحية والفرز الميداني' : 'Live Dispatch & Triage'}
+            {ui.dispatchTitle}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {isAr
-              ? 'ادمج البلاغات المكررة ضمن 200 متر، وعيّن الوكالات (NYPD، HPD، DOT، DSNY)، وحدّث حالة المعالجة لحظياً.'
-              : 'Inspect the live citizen ledger, merge spatial duplicates within 200m, assign municipal agencies, and update resolution status.'}
+            {ui.dispatchSubtitle}
           </p>
         </div>
 
@@ -406,9 +795,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-teal-500/40 bg-teal-500/10 hover:bg-teal-500/20 text-teal-800 dark:text-teal-300 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <FileDown className="w-3.5 h-3.5" />
-            <span>
-              {isAr ? 'تصدير ملخص PDF' : 'Export SLA Summary PDF'}
-            </span>
+            <span>{ui.dispatchExportSummary}</span>
           </button>
 
           <button
@@ -522,9 +909,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
             <GitMerge className="w-4 h-4 text-amber-500 shrink-0" />
             <div>
               <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
-                {isAr
-                  ? 'محرك دمج البلاغات المكررة (نطاق 200 متر)'
-                  : '200m Spatial Duplicate Merger'}
+                {ui.dispatchDuplicateEngine}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isAr
@@ -580,7 +965,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                     <div className="space-y-1 min-w-0">
                       <div className="text-[11px] font-mono-tabular font-semibold text-[#059669] dark:text-[#10B981]">
                         {isAr ? 'البلاغ الرئيسي' : 'Primary Ticket'} · {pair.primary.id} ·{' '}
-                        {pair.primary.confirmations} {isAr ? 'تأكيد' : 'confirmations'}
+                        {pair.primary.confirmations} {ui.confirmations}
                       </div>
                       <div className="text-xs font-bold text-[#0F172A] dark:text-white truncate">
                         {pair.primary.title}
@@ -610,9 +995,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                     className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-[#090D16] text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <GitMerge className="w-3.5 h-3.5" />
-                    <span>
-                      {isAr ? 'دمج المكرر الآن' : 'Merge into Primary'}
-                    </span>
+                    <span>{ui.dispatchMergeBtn}</span>
                   </button>
                 </div>
               ))}
@@ -620,6 +1003,31 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
           )}
         </div>
       </section>
+
+      {/* AI Triage — Sort, Score & Decide Panel */}
+      <AiDispatchTriagePanel
+        language={language}
+        totalQueueCount={tickets.length}
+        decisionsMap={triageDecisions}
+        isBatchScoring={isBatchScoring}
+        triageError={triageError}
+        activePriorityFilter={priorityFilter}
+        onFilterByPriority={setPriorityFilter}
+        onRunBatchTriage={() => void handleRunBatchTriage()}
+        onScoreCustomReport={handleScoreCustomReport}
+        onAddSandboxToQueue={handleAddSandboxToQueue}
+      />
+
+      {/* Persistent Account Watchlist & Saved Dispatch Filter Presets */}
+      <SavedWatchlistPresetsPanel
+        language={language}
+        scope="official_dispatch"
+        showWatchlist={true}
+        onInspectTicket={handleInspectOnMap}
+        onApplyPreset={handleApplyDispatchPreset}
+        onSaveCurrentPreset={handleSaveDispatchPreset}
+        onToast={triggerToast}
+      />
 
       {/* Real-Time Live Citizen Ledger */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] overflow-hidden">
@@ -648,22 +1056,18 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={
-                  isAr
-                    ? 'بحث برقم البلاغ، العنوان، الجهة...'
-                    : 'Search ticket ID, street, agency...'
-                }
+                placeholder={ui.dispatchSearchPlaceholder}
                 className="w-full ps-8 pe-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
               />
             </div>
 
             <select
-              aria-label={isAr ? 'تصفية حسب الحي' : 'Filter by borough'}
+              aria-label={ui.explorerFilterBorough}
               value={boroughFilter}
               onChange={(e) => setBoroughFilter(e.target.value as BoroughId | 'all')}
               className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
             >
-              <option value="all">{isAr ? 'كل الأحياء' : 'All Boroughs'}</option>
+              <option value="all">{ui.all5Boroughs}</option>
               {BOROUGH_DATA.map((b) => (
                 <option key={b.id} value={b.id}>
                   {isAr ? b.nameAr : b.name}
@@ -672,12 +1076,12 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
             </select>
 
             <select
-              aria-label={isAr ? 'تصفية حسب الحالة' : 'Filter by status'}
+              aria-label={ui.dispatchAllStatuses}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
             >
-              <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+              <option value="all">{ui.dispatchAllStatuses}</option>
               <option value="Open">{localizeStatus('Open', language)}</option>
               <option value="Dispatched">{localizeStatus('Dispatched', language)}</option>
               <option value="In Progress">{localizeStatus('In Progress', language)}</option>
@@ -685,24 +1089,41 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
             </select>
 
             <select
-              aria-label={isAr ? 'تصفية حسب درجة الخطورة' : 'Filter by severity'}
-              value={severityFilter}
-              onChange={(e) => setSeverityFilter(e.target.value)}
+              aria-label={triageStrings.filterPriorityAll}
+              value={priorityFilter}
+              onChange={(e) =>
+                setPriorityFilter(e.target.value as AiTriagePriority | 'all')
+              }
               className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
             >
-              <option value="all">{isAr ? 'كل درجات الخطورة' : 'All Severities'}</option>
-              <option value="Critical">{localizeSeverity('Critical', language)}</option>
-              <option value="High">{localizeSeverity('High', language)}</option>
-              <option value="Moderate">{localizeSeverity('Moderate', language)}</option>
+              <option value="all">{triageStrings.filterPriorityAll}</option>
+              <option value="Critical">{triageStrings.priorities.Critical}</option>
+              <option value="High">{triageStrings.priorities.High}</option>
+              <option value="Medium">{triageStrings.priorities.Medium}</option>
+              <option value="Low">{triageStrings.priorities.Low}</option>
             </select>
 
+            <div className="relative inline-flex items-center">
+              <ArrowUpDown className="w-3.5 h-3.5 text-[#0284C7] dark:text-[#38BDF8] absolute start-2.5 pointer-events-none" />
+              <select
+                aria-label={triageStrings.sortByLabel}
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as DispatchSortMode)}
+                className="ps-8 pe-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-500/40 bg-sky-500/10 text-[#0F172A] dark:text-white"
+              >
+                <option value="priority_score">{triageStrings.sortPriorityDesc}</option>
+                <option value="confidence_score">{triageStrings.sortConfidenceDesc}</option>
+                <option value="report_time">{triageStrings.sortReportTime}</option>
+              </select>
+            </div>
+
             <select
-              aria-label={isAr ? 'تصفية حسب حالة SLA' : 'Filter by SLA status'}
+              aria-label={ui.dispatchAllSla}
               value={slaFilter}
               onChange={(e) => setSlaFilter(e.target.value as SlaHealthStatus | 'all')}
               className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
             >
-              <option value="all">{isAr ? 'كل حالات SLA' : 'All SLA States'}</option>
+              <option value="all">{ui.dispatchAllSla}</option>
               <option value="on_track">{isAr ? 'ضمن المسار (<85%)' : 'On Track (<85%)'}</option>
               <option value="at_risk">{isAr ? 'معرض للخطر (85–100%)' : 'At Risk (85–100%)'}</option>
               <option value="breached">{isAr ? 'تجاوز SLA' : 'SLA Breached'}</option>
@@ -717,6 +1138,9 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] text-slate-500 dark:text-slate-400">
                 <th className="py-3 px-4 text-start font-medium">
                   {isAr ? 'البلاغ والتصنيف' : 'Ticket & Incident'}
+                </th>
+                <th className="py-3 px-4 text-start font-medium">
+                  {triageStrings.colAiTriage}
                 </th>
                 <th className="py-3 px-4 text-start font-medium">
                   {isAr ? 'الموقع والحي' : 'Location & Borough'}
@@ -739,7 +1163,7 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
               {filteredTickets.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={7}
                     className="py-10 px-4 text-center text-slate-500 dark:text-slate-400"
                   >
                     {isAr
@@ -749,6 +1173,8 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                 </tr>
               ) : (
                 filteredTickets.map((ticket) => {
+                  const decision = triageDecisions[ticket.id];
+                  const isRowScoring = Boolean(scoringTicketIds[ticket.id]);
                   const activeAgencyCode = normalizeAgencyCode(ticket.agency);
                   const isResolved = ticket.status === 'Resolved';
                   const isDispatched = ticket.status === 'Dispatched';
@@ -792,14 +1218,14 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                                 })
                               }
                               className="relative w-11 h-11 rounded-md overflow-hidden border border-slate-300 dark:border-slate-700 shrink-0 cursor-pointer"
-                              title={isAr ? 'معاينة الصورة المرفقة' : 'Inspect attached photo'}
+                              title={ui.viewAttachedPhoto}
                             >
                               <img
                                 src={ticket.evidencePreviewUrl}
                                 alt={ticket.title}
                                 className="w-full h-full object-cover"
                               />
-                              <span className="absolute bottom-0.5 right-0.5 p-0.5 rounded bg-black/70 text-white">
+                              <span className="absolute bottom-0.5 end-0.5 p-0.5 rounded bg-black/70 text-white">
                                 <ImageIcon className="w-2.5 h-2.5" />
                               </span>
                             </button>
@@ -829,6 +1255,92 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                             </div>
                           </div>
                         </div>
+                      </td>
+
+                      {/* AI Triage Score, Sector, Confidence, Rationale & Recommended Agency */}
+                      <td className="py-3.5 px-4 min-w-[260px] max-w-[320px]">
+                        {decision ? (
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold ${getPriorityBadgeClasses(
+                                  decision.priorityLevel
+                                )}`}
+                              >
+                                <span>{triageStrings.priorities[decision.priorityLevel]}</span>
+                                <span className="font-mono-tabular">
+                                  · {decision.priorityScore}
+                                </span>
+                              </span>
+
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[10px] font-mono-tabular font-semibold text-slate-700 dark:text-slate-200">
+                                <Gauge className="w-2.5 h-2.5 text-[#38BDF8]" />
+                                <span>{decision.confidenceScore}%</span>
+                              </span>
+                            </div>
+
+                            <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                              {triageStrings.sectors[decision.serviceSector]}
+                            </div>
+
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                              {decision.rationale}
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-bold text-emerald-700 dark:text-[#10B981]">
+                                <Building2 className="w-2.5 h-2.5 shrink-0" />
+                                <span>{decision.recommendedAgency}</span>
+                              </span>
+
+                              {activeAgencyCode === decision.recommendedAgency ? (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 dark:text-[#10B981]">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>{triageStrings.agencyAppliedBadge}</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleApplyRecommendedAgency(ticket, decision)
+                                  }
+                                  className="px-2 py-0.5 rounded border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-[10px] font-bold text-[#0284C7] dark:text-[#38BDF8] transition-colors cursor-pointer"
+                                >
+                                  {triageStrings.applyAgencyBtn}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold ${getPriorityBadgeClasses(
+                                mapSeverityToPriority(ticket.severity)
+                              )}`}
+                            >
+                              {triageStrings.priorities[mapSeverityToPriority(ticket.severity)]}
+                            </span>
+                            <div>
+                              <button
+                                type="button"
+                                disabled={isRowScoring || isBatchScoring}
+                                onClick={() => void handleScoreSingleTicket(ticket)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#10B981]/40 bg-[#10B981]/10 hover:bg-[#10B981]/20 text-[11px] font-bold text-[#059669] dark:text-[#10B981] transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {isRowScoring ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3 h-3" />
+                                )}
+                                <span>
+                                  {isRowScoring
+                                    ? triageStrings.scoringRowBtn
+                                    : triageStrings.scoreRowBtn}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 max-w-[230px]">
@@ -1074,6 +1586,37 @@ export const OfficialDispatchPage: React.FC<OfficialDispatchPageProps> = ({
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>{isAr ? 'تم الحل' : 'Resolved'}</span>
                           </button>
+
+                          {(() => {
+                            const bookmarked = isTicketBookmarked(ticket.id);
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleBookmark(ticket)}
+                                title={
+                                  bookmarked
+                                    ? authStrings.bookmarkedBtn
+                                    : authStrings.bookmarkBtn
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+                                  bookmarked
+                                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-300'
+                                }`}
+                              >
+                                {bookmarked ? (
+                                  <BookmarkCheck className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Bookmark className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {bookmarked
+                                    ? authStrings.bookmarkedBtn
+                                    : authStrings.bookmarkBtn}
+                                </span>
+                              </button>
+                            );
+                          })()}
 
                           <button
                             type="button"

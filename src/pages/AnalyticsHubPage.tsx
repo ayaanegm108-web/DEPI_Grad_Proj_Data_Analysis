@@ -37,7 +37,7 @@ import {
   DEFAULT_CITY_PULSE_POWERBI_URL,
   LivePowerBiEmbed,
 } from '../components/LivePowerBiEmbed';
-import { TRANSLATIONS, localizeTimeframe } from '../i18n';
+import { getUiStrings, TRANSLATIONS, localizeTimeframe } from '../i18n';
 
 interface AnalyticsHubPageProps {
   language: Language;
@@ -154,10 +154,18 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
     peakHours,
   } = useCityData();
   const t = TRANSLATIONS[language];
+  const ui = getUiStrings(language);
   const isAr = language === 'ar';
   const isCitizen = activeRole === 'citizen';
   const isOfficial = activeRole === 'official';
   const isResearcher = activeRole === 'researcher';
+
+  const getTabLabel = (tabId: StakeholderTab) => {
+    if (tabId === 'executive') return ui.analyticsTabs.executive;
+    if (tabId === 'dispatch') return ui.analyticsTabs.agency;
+    if (tabId === 'forecast') return ui.analyticsTabs.temporal;
+    return ui.analyticsTabs.citizen;
+  };
 
   const [activeTab, setActiveTab] = useState<StakeholderTab>(
     activeRole === 'citizen' ? 'equity' : 'executive'
@@ -478,23 +486,17 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
             {isOfficial
-              ? isAr
-                ? 'مركز تحليلات Power BI التنفيذي'
-                : 'Executive Power BI Analytics Hub'
-              : t.analyticsTitle}
+              ? ui.analyticsOfficialTitle
+              : isResearcher
+              ? ui.analyticsResearcherTitle
+              : ui.analyticsCitizenTitle}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
             {isCitizen
-              ? isAr
-                ? `استعرض تقارير Power BI العامة المتزامنة مع ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel}) أو انتقل إلى الملخص المدمج للأحياء.`
-                : `Explore public Power BI dashboards synced to ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} (${CITIZEN_2026_CORE.shortTotalLabel}) verified NYC 311 records, or switch to the built-in neighborhood summary.`
+              ? ui.analyticsCitizenSubtitle
               : isOfficial
-              ? isAr
-                ? 'وصول كامل لجميع لوحات Power BI التنفيذية والعامة لمراقبة أداء الجهات ومستوى الخدمة SLA والاتجاهات الزمنية.'
-                : 'Full access to all 4 Power BI dashboards tracking agency SLA compliance, resolution trends, and live citizen intake.'
-              : isAr
-              ? 'استكشف نموذج 2026 الموثق (3.60M / 3,598,826 سجل): متوسط الإغلاق 140.27 ساعة مقابل الوسيط 7.32 ساعة، التزام SLA بنسبة 60.5% (هدف 85.0%) ومعدل إغلاق 93.86%.'
-              : 'Explore the 3.60M (3,598,826) Verified 2026 Records benchmark: 140.27 hrs Average Resolution vs. 7.32 hrs Median Resolution, 60.5% SLA Compliance (85.0% target), and 93.86% Closure Rate.'}
+              ? ui.analyticsOfficialSubtitle
+              : ui.analyticsResearcherSubtitle}
           </p>
         </div>
 
@@ -506,9 +508,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-teal-500/35 bg-teal-500/10 hover:bg-teal-500/15 text-teal-800 dark:text-teal-300 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Layers className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-            <span>
-              {isAr ? 'ملاحظة معمارية (إثبات المفهوم)' : 'PoC Architecture Note'}
-            </span>
+            <span>{ui.analyticsPocNoteBtn}</span>
             {pocExpanded ? (
               <ChevronUp className="w-3.5 h-3.5 shrink-0" />
             ) : (
@@ -519,16 +519,12 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
           {isOfficial && !loadedEmbedUrl && (
             <div className="flex flex-wrap items-center gap-3">
               <select
-                aria-label={
-                  isAr ? 'تصفية التحليلات حسب الحي' : 'Filter analytics by borough'
-                }
+                aria-label={ui.explorerFilterBorough}
                 value={boroughFilter}
                 onChange={(e) => setBoroughFilter(e.target.value as BoroughId | 'all')}
                 className="px-3 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0F1624] text-[#0F172A] dark:text-white"
               >
-                <option value="all">
-                  {isAr ? 'جميع الأحياء الخمسة' : 'All Five Boroughs'}
-                </option>
+                <option value="all">{ui.all5Boroughs}</option>
                 {liveBoroughs.map((b) => (
                   <option key={b.id} value={b.id}>
                     {isAr ? b.nameAr : b.name}
@@ -537,24 +533,18 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               </select>
 
               <div className="inline-flex p-1 rounded-md bg-slate-100 dark:bg-[#0F1624] border border-slate-200 dark:border-slate-800">
-                {(
-                  [
-                    { id: '30d', label: isAr ? 'آخر 30 يوم' : '30 Days' },
-                    { id: 'q4', label: isAr ? 'الربع الرابع' : 'Q4' },
-                    { id: 'ytd', label: isAr ? 'السنة الكاملة' : 'Full Dataset' },
-                  ] as const
-                ).map((tf) => (
+                {(['30d', 'q4', 'ytd'] as const).map((tf) => (
                   <button
-                    key={tf.id}
+                    key={tf}
                     type="button"
-                    onClick={() => setTimeframe(tf.id)}
+                    onClick={() => setTimeframe(tf)}
                     className={`px-3 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
-                      timeframe === tf.id
+                      timeframe === tf
                         ? 'bg-white dark:bg-slate-800 text-[#0F172A] dark:text-white shadow-sm'
                         : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    {tf.label}
+                    {localizeTimeframe(tf, language)}
                   </button>
                 ))}
               </div>
@@ -566,32 +556,24 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
       {/* Collapsible PoC Framing Panel */}
       {pocExpanded && (
         <section
-          aria-label="PoC Architecture Note"
+          aria-label={ui.analyticsPocNoteBtn}
           className="rounded-xl border border-teal-500/30 bg-white dark:bg-[#0F172A] p-5 space-y-4"
         >
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-teal-700 dark:text-teal-400">
-                <span>
-                  {isAr
-                    ? 'إثبات مفهوم قابل للتوسع (Scalable PoC)'
-                    : 'Scalable GovTech Proof of Concept'}
-                </span>
+                <span>{ui.analyticsPocLabel}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono-tabular">
                   {isResearcher
-                    ? '3.60M (3,598,826) NYC 311 (2026) → منظومة الشكاوى الحكومية الموحدة'
-                    : '22.8M+ NYC 311 → منظومة الشكاوى الحكومية الموحدة'}
+                    ? ui.analyticsPocResearcherTag
+                    : ui.analyticsPocStandardTag}
                 </span>
               </div>
               <h2 className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
                 {isResearcher
-                  ? isAr
-                    ? 'معيار 3.60M (3,598,826) سجل موثق لعام 2026 جاهز للنشر الفوري على منظومة الشكاوى الحكومية الموحدة في مصر'
-                    : '3.60M (3,598,826) Verified 2026 Records Pipeline Engineered for Immediate Deployment on Egyptian Municipal Portals'
-                  : isAr
-                  ? 'بنية معالجة 22.8+ مليون سجل بلدي جاهزة للنشر الفوري على منظومة الشكاوى الحكومية الموحدة في مصر'
-                  : '22.8M+ NYC 311 Pipeline Engineered for Immediate Deployment on Egyptian Municipal Portals'}
+                  ? ui.analyticsPocResearcherHeadline
+                  : ui.analyticsPocStandardHeadline}
               </h2>
             </div>
 
@@ -602,14 +584,12 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-xs font-semibold text-[#0F172A] dark:text-slate-200 hover:border-teal-500/60 hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
-                <span>{isAr ? 'عرض المذكرة الكاملة' : 'Full Executive Brief'}</span>
+                <span>{ui.analyticsPocFullBrief}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setPocExpanded(false)}
-                aria-label={
-                  isAr ? 'إغلاق الملاحظة المعمارية' : 'Collapse PoC Architecture Note'
-                }
+                aria-label={ui.analyticsPocCollapse}
                 className="p-1.5 rounded-md text-slate-500 hover:text-[#0F172A] dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -623,12 +603,8 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                 <Layers className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
                 <span>
                   {isResearcher
-                    ? isAr
-                      ? 'معيار 3.60M (3,598,826) سجل موثق لعام 2026'
-                      : '3.60M (3,598,826) Verified 2026 Records'
-                    : isAr
-                    ? 'معالجة 22.8+ مليون سجل NYC 311'
-                    : '22.8M+ Record Benchmark Pipeline'}
+                    ? ui.analyticsPocCard1ResearcherTitle
+                    : ui.analyticsPocCard1StandardTitle}
                 </span>
               </div>
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -649,32 +625,20 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 font-semibold text-[#0F172A] dark:text-white">
                 <Globe2 className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" />
-                <span>
-                  {isAr
-                    ? 'جاهز لمنظومة الشكاوى الحكومية الموحدة'
-                    : 'Egypt Portal Deployment Ready'}
-                </span>
+                <span>{ui.analyticsPocCard2Title}</span>
               </div>
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                {isAr
-                  ? 'مصمم ببنية معيارية ثنائية اللغة (العربية واللهجة المصرية) للربط المباشر مع منظومة الشكاوى الحكومية الموحدة ومراكز التكنولوجيا بالمحافظات.'
-                  : 'Schema-decoupled and natively bilingual (MSA + Egyptian Arabic) for immediate deployment on Egypt’s Unified Government Complaints System.'}
+                {ui.analyticsPocCard2Body}
               </p>
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 font-semibold text-[#0F172A] dark:text-white">
                 <Target className="w-4 h-4 text-[#059669] dark:text-[#10B981] shrink-0" />
-                <span>
-                  {isAr
-                    ? 'ترشيد الميزانية وتحقيق هدف 85% SLA'
-                    : 'Budget Optimization & 85% SLA Target'}
-                </span>
+                <span>{ui.analyticsPocCard3Title}</span>
               </div>
               <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                {isAr
-                  ? 'يخفض محرك الدمج المكاني (200م) البلاغات المكررة بنسبة 88.4% مما يوفر 18%–24% من تكلفة الحملات ويحقق هدف 85% SLA.'
-                  : '200m Haversine deduplication eliminates 88.4% of redundant truck rolls—optimizing municipal budgets by 18%–24% while achieving 85% SLA.'}
+                {ui.analyticsPocCard3Body}
               </p>
             </div>
           </div>
@@ -688,11 +652,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
         >
           <div className="flex items-center gap-2 text-xs font-semibold text-[#0F172A] dark:text-white shrink-0">
             <Link2 className="w-4 h-4 text-[#38BDF8]" />
-            <span>
-              {isAr
-                ? 'ربط رابط نشر Power BI (Publish-to-Web)'
-                : 'Connect Power BI Publish-to-Web URL'}
-            </span>
+            <span>{ui.analyticsConnectPbiLabel}</span>
           </div>
           <input
             type="url"
@@ -707,7 +667,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               style={{ backgroundColor: 'var(--cp-accent)' }}
               className="px-4 py-2 rounded-md text-xs font-semibold text-white hover:opacity-95 cursor-pointer whitespace-nowrap"
             >
-              {isAr ? 'حفظ ودمج التقرير' : 'Save & Embed'}
+              {ui.analyticsSaveEmbedBtn}
             </button>
             {loadedEmbedUrl && (
               <>
@@ -716,7 +676,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                   onClick={() => setShowEmbedConfig(false)}
                   className="px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                 >
-                  {isAr ? 'إغلاق' : 'Done'}
+                  {ui.done}
                 </button>
                 <button
                   type="button"
@@ -724,7 +684,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                   className="inline-flex items-center gap-1 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'العرض المدمج' : 'Built-in View'}</span>
+                  <span>{ui.analyticsBuiltInBtn}</span>
                 </button>
               </>
             )}
@@ -758,7 +718,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                   {tab.tier === 'citizen' ? (
                     <ShieldCheck className="w-3.5 h-3.5 text-[#10B981]" />
                   ) : null}
-                  <span>{isAr ? tab.labelAr : tab.label}</span>
+                  <span>{getTabLabel(tab.id)}</span>
                 </button>
               );
             })}
@@ -793,7 +753,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#1E293B] bg-[#090D16]/70 text-xs font-medium text-slate-200 hover:border-[#38BDF8]/60 hover:text-[#38BDF8] transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
-                    <span>{isAr ? 'مساحة عمل Power BI' : 'Power BI Workspace'}</span>
+                    <span>{ui.analyticsPbiWorkspaceBtn}</span>
                   </a>
                   <button
                     type="button"
@@ -801,7 +761,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#1E293B] bg-[#090D16]/70 text-xs font-medium text-slate-300 hover:bg-[#1E293B] hover:text-white transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-[#10B981]" />
-                    <span>{isAr ? 'العرض المدمج' : 'Built-in View'}</span>
+                    <span>{ui.analyticsBuiltInBtn}</span>
                   </button>
                   <button
                     type="button"
@@ -809,7 +769,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#1E293B] bg-[#090D16]/70 text-xs font-medium text-slate-200 hover:bg-[#1E293B] transition-colors cursor-pointer"
                   >
                     <Settings className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{isAr ? 'إعداد رابط التضمين' : 'Configure Embed'}</span>
+                    <span>{ui.analyticsConfigureEmbedBtn}</span>
                   </button>
                 </>
               )}
@@ -823,15 +783,11 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               <div className="flex items-center gap-2 text-xs font-bold text-[#059669] dark:text-[#10B981]">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span>
-                  {isAr
-                    ? `ملخص الأحياء المباشر للمواطنين · ${citizenMetrics.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel})`
-                    : `Citizen Neighborhood Live Summary · ${citizenMetrics.totalRequests.toLocaleString()} Verified Records (${CITIZEN_2026_CORE.shortTotalLabel})`}
+                  {ui.analyticsCitizenLineTitle} · {citizenMetrics.totalRequests.toLocaleString()} ({CITIZEN_2026_CORE.shortTotalLabel})
                 </span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
-                {isAr
-                  ? `ملخص شفافية مباشر على مستوى الأحياء · التزام SLA ${CITIZEN_2026_CORE.slaCompliancePct}% · إغلاق ${CITIZEN_2026_CORE.resolutionRatePct}% · متراكم مفتوح ${CITIZEN_2026_CORE.openBacklogPct}% · متوسط ${CITIZEN_2026_CORE.avgResolutionHrs} ساعة / وسيط ${CITIZEN_2026_CORE.medianResolutionHrs} ساعة.`
-                  : `Public neighborhood-level live summary · ${CITIZEN_2026_CORE.slaCompliancePct}% SLA · ${CITIZEN_2026_CORE.resolutionRatePct}% Closure · ${CITIZEN_2026_CORE.openBacklogPct}% Open Backlog · ${CITIZEN_2026_CORE.avgResolutionHrs}h Avg / ${CITIZEN_2026_CORE.medianResolutionHrs}h Median.`}
+                {ui.analyticsCitizenLineDesc}
               </p>
             </div>
 
@@ -846,7 +802,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                       : 'text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white'
                   }`}
                 >
-                  {isAr ? 'جميع الأحياء (5)' : 'All 5 Boroughs'}
+                  {ui.all5Boroughs}
                 </button>
                 {citizenBoroughs.map((b) => (
                   <button
@@ -870,14 +826,14 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#090D16] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <BarChart2 className="w-3.5 h-3.5" />
-                <span>{isAr ? 'عرض لوحات Power BI' : 'Show Power BI Dashboards'}</span>
+                <span>{ui.analyticsShowPbiBtn}</span>
               </button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <MetricTile
-              label={isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
+              label={ui.analyticsKpiTotal}
               value={citizenScopedRecords.toLocaleString()}
               note={
                 selectedCitizenBorough && selectedCitizenStat
@@ -890,7 +846,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               }
             />
             <MetricTile
-              label={isAr ? 'معدل الإغلاق والحل (%)' : 'Resolution Rate %'}
+              label={ui.analyticsKpiResolution}
               value={`${citizenScopedResolutionRate}%`}
               note={
                 selectedCitizenStat
@@ -903,7 +859,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               }
             />
             <MetricTile
-              label={isAr ? 'متوسط مؤشر العدالة الجغرافية' : 'Neighborhood Equity Index'}
+              label={ui.analyticsKpiEquity}
               value={`${citizenScopedEquity} / 100`}
               note={
                 selectedCitizenStat
@@ -916,13 +872,9 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               }
             />
             <MetricTile
-              label={isAr ? 'ساعات الذروة اليومية' : 'Daily Peak Reporting Window'}
+              label={ui.analyticsKpiPeakWindow}
               value={citizenPeakWindow}
-              note={
-                isAr
-                  ? `الأهدأ: ${citizenQuietestWindow}`
-                  : `Quietest: ${citizenQuietestWindow}`
-              }
+              note={`${ui.analyticsKpiQuietestPrefix}: ${citizenQuietestWindow}`}
             />
           </div>
         </div>
@@ -933,7 +885,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               <BarChart2 className="w-4 h-4 text-[#10B981]" />
               <div>
                 <div className="text-sm font-bold text-[#0F172A] dark:text-white">
-                  {isAr ? activeTabMeta.labelAr : activeTabMeta.label}
+                  {getTabLabel(activeTab)}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
                   {isOfficial
@@ -954,11 +906,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#10B981] hover:bg-[#059669] text-[#090D16] text-xs font-semibold transition-colors cursor-pointer"
                   >
                     <BarChart2 className="w-3.5 h-3.5" />
-                    <span>
-                      {isAr
-                        ? 'عرض لوحة Power BI المباشرة'
-                        : 'Launch Live Power BI Dashboard'}
-                    </span>
+                    <span>{ui.analyticsShowPbiBtn}</span>
                   </button>
                   <a
                     href="https://app.powerbi.com/home"
@@ -967,7 +915,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#38BDF8]/60 hover:text-[#0284C7] dark:hover:text-[#38BDF8] transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
-                    <span>{isAr ? 'مساحة عمل Power BI' : 'Power BI Workspace'}</span>
+                    <span>{ui.analyticsPbiWorkspaceBtn}</span>
                   </a>
                   <button
                     type="button"
@@ -975,7 +923,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     <Settings className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                    <span>{isAr ? 'إعداد رابط التضمين' : 'Configure Embed'}</span>
+                    <span>{ui.analyticsConfigureEmbedBtn}</span>
                   </button>
                 </>
               )}
@@ -988,7 +936,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
               {activeTab === 'executive' && (
                 <>
                   <MetricTile
-                    label={isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
+                    label={ui.analyticsKpiTotal}
                     value={scopedRecords.toLocaleString()}
                     note={
                       isOfficial
@@ -1001,7 +949,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     }
                   />
                   <MetricTile
-                    label={isAr ? 'معدل الإغلاق والحل (%)' : 'Resolution Rate %'}
+                    label={ui.analyticsKpiResolution}
                     value={`${scopedResolutionRate}%`}
                     note={
                       isAr
@@ -1010,8 +958,8 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     }
                   />
                   <MetricTile
-                    label={isAr ? 'متوسط زمن الإغلاق (ساعات)' : 'Avg. Resolution Time (Hrs)'}
-                    value={`${scopedAvgResolutionHrs} ${isAr ? 'ساعة' : 'hrs'}`}
+                    label={ui.analyticsKpiAvgRes}
+                    value={`${scopedAvgResolutionHrs} ${ui.hoursUnit}`}
                     note={
                       isAr
                         ? `متوسط الإغلاق ${scopedAvgResolutionHrs} س مقابل الوسيط ${scopedMedianHrs} س (للبلاغات المغلقة)`
@@ -1019,15 +967,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                     }
                   />
                   <MetricTile
-                    label={
-                      isOfficial
-                        ? isAr
-                          ? 'أكبر قطاع خدمات (2026)'
-                          : 'Top Service Sector (2026)'
-                        : isAr
-                        ? 'أكثر البلاغات تسجيلاً'
-                        : 'Top Neighborhood Issue'
-                    }
+                    label={isOfficial ? ui.analyticsKpiTopSector : ui.analyticsKpiTopCategory}
                     value={
                       isOfficial
                         ? `${OFFICIAL_2026_SECTORS[0].sharePct}%`
@@ -1449,15 +1389,14 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                 </span>
                 <div className="min-w-0">
                   <h3 className="text-sm sm:text-base font-bold truncate">
-                    {isAr
-                      ? 'مذكرة إثبات المفهوم والتوطين المؤسسي (PoC Architecture)'
-                      : 'Executive PoC Architecture & National Localization Brief'}
+                    {ui.analyticsPocFullBrief}
                   </h3>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setPocModalOpen(false)}
+                aria-label={ui.close}
                 className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1483,7 +1422,7 @@ export const AnalyticsHubPage: React.FC<AnalyticsHubPageProps> = ({
                   onClick={() => setPocModalOpen(false)}
                   className="px-4 py-1.5 rounded-md bg-teal-500 hover:bg-teal-400 text-[#06130E] font-bold cursor-pointer"
                 >
-                  {isAr ? 'إغلاق' : 'Close'}
+                  {ui.close}
                 </button>
               </div>
             </div>

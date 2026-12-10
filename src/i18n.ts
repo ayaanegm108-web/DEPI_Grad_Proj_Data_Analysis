@@ -1352,46 +1352,186 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
   },
 };
 
+const SEVERITY_MAP: Record<string, Partial<Record<Language, string>>> = {
+  Critical: {
+    ar: 'حرج',
+    es: 'Crítico',
+    ru: 'Критический',
+    zh: '严重',
+    fr: 'Critique',
+    it: 'Critico',
+    ko: '긴급',
+    bn: 'জরুরি',
+    ht: 'Kritik',
+  },
+  High: {
+    ar: 'مرتفع',
+    es: 'Alto',
+    ru: 'Высокий',
+    zh: '高',
+    fr: 'Élevé',
+    it: 'Alto',
+    ko: '높음',
+    bn: 'উচ্চ',
+    ht: 'Wo',
+  },
+  Moderate: {
+    ar: 'متوسط',
+    es: 'Moderado',
+    ru: 'Средний',
+    zh: '中等',
+    fr: 'Modéré',
+    it: 'Moderato',
+    ko: '보통',
+    bn: 'মাঝারি',
+    ht: 'Modere',
+  },
+};
+
 export function localizeSeverity(severity: string, language: Language): string {
-  if (language !== 'ar') return severity;
-  switch (severity) {
-    case 'Critical':
-      return 'حرج';
-    case 'High':
-      return 'مرتفع';
-    case 'Moderate':
-      return 'متوسط';
-    default:
-      return severity;
-  }
+  if (language === 'en') return severity;
+  return SEVERITY_MAP[severity]?.[language] ?? severity;
 }
 
+const STATUS_MAP: Record<string, Partial<Record<Language, string>>> = {
+  Open: {
+    ar: 'مفتوح',
+    es: 'Abierto',
+    ru: 'Открыто',
+    zh: '待处理',
+    fr: 'Ouvert',
+    it: 'Aperto',
+    ko: '접수됨',
+    bn: 'খোলা',
+    ht: 'Louvri',
+  },
+  Dispatched: {
+    ar: 'تم التوجيه',
+    es: 'Despachado',
+    ru: 'Направлено',
+    zh: '已派单',
+    fr: 'Envoyé',
+    it: 'Inviato',
+    ko: '배차됨',
+    bn: 'প্রেরিত',
+    ht: 'Voye',
+  },
+  Triaged: {
+    ar: 'قيد الفرز',
+    es: 'Clasificado',
+    ru: 'Распределено',
+    zh: '已分诊',
+    fr: 'Trié',
+    it: 'Classificato',
+    ko: '분류됨',
+    bn: 'বাছাইকৃত',
+    ht: 'Triye',
+  },
+  'Pending Review': {
+    ar: 'قيد المراجعة',
+    es: 'En Revisión',
+    ru: 'На проверке',
+    zh: '待审核',
+    fr: 'En révision',
+    it: 'In revisione',
+    ko: '검토 대기',
+    bn: 'পর্যালোচনাধীন',
+    ht: 'An revizyon',
+  },
+  'In Progress': {
+    ar: 'قيد المعالجة',
+    es: 'En Progreso',
+    ru: 'В работе',
+    zh: '处理中',
+    fr: 'En cours',
+    it: 'In corso',
+    ko: '진행 중',
+    bn: 'চলমান',
+    ht: 'An kou',
+  },
+  Resolved: {
+    ar: 'تم الحل',
+    es: 'Resuelto',
+    ru: 'Решено',
+    zh: '已解决',
+    fr: 'Résolu',
+    it: 'Risolto',
+    ko: '해결됨',
+    bn: 'সমাধান হয়েছে',
+    ht: 'Rezoud',
+  },
+};
+
 export function localizeStatus(status: string, language: Language): string {
-  if (language !== 'ar') return status;
-  switch (status) {
-    case 'Open':
-      return 'مفتوح';
-    case 'Dispatched':
-      return 'تم التوجيه';
-    case 'Triaged':
-      return 'قيد الفرز';
-    case 'Pending Review':
-      return 'قيد المراجعة';
-    case 'In Progress':
-      return 'قيد المعالجة';
-    case 'Resolved':
-      return 'تم الحل';
-    default:
-      return status;
-  }
+  if (language === 'en') return status;
+  return STATUS_MAP[status]?.[language] ?? status;
 }
+
+const TIMEFRAME_MAP: Record<'ytd' | 'q4' | '30d', Partial<Record<Language, string>>> = {
+  ytd: {
+    en: 'YTD 2026',
+    ar: 'منذ بداية 2026',
+    es: 'Año 2026',
+    ru: 'С начала 2026',
+    zh: '2026 全年',
+    fr: 'Cumul 2026',
+    it: 'Anno 2026',
+    ko: '2026 누적',
+    bn: '২০২৬ শুরু থেকে',
+    ht: 'Ane 2026',
+  },
+  q4: {
+    en: 'Q4 2026',
+    ar: 'الربع الرابع',
+    es: 'T4 2026',
+    ru: '4 кв. 2026',
+    zh: '2026 Q4',
+    fr: 'T4 2026',
+    it: 'T4 2026',
+    ko: '2026 4분기',
+    bn: 'চতুর্থ প্রান্তিক',
+    ht: 'T4 2026',
+  },
+  '30d': {
+    en: 'Last 30d',
+    ar: 'آخر 30 يوماً',
+    es: 'Últimos 30d',
+    ru: '30 дней',
+    zh: '近 30 天',
+    fr: '30 jours',
+    it: 'Ultimi 30g',
+    ko: '최근 30일',
+    bn: 'গত ৩০ দিন',
+    ht: '30 dènye jou',
+  },
+};
 
 export function localizeTimeframe(
   timeframe: 'ytd' | 'q4' | '30d',
   language: Language
 ): string {
-  if (language !== 'ar') return timeframe.toUpperCase();
-  if (timeframe === 'ytd') return 'منذ بداية العام';
-  if (timeframe === 'q4') return 'الربع الرابع';
-  return 'آخر 30 يوماً';
+  return TIMEFRAME_MAP[timeframe]?.[language] ?? timeframe.toUpperCase();
 }
+
+export {
+  getCitizenPortalStrings,
+  getUiStrings,
+  isRtlLanguage,
+  UI_STRINGS,
+  type CitizenPortalStrings,
+  type UiStrings,
+} from './i18nUiStrings';
+
+export {
+  getDispatchTriageStrings,
+  type DispatchTriageStrings,
+} from './i18nDispatchTriage';
+
+export {
+  getFirebaseAuthStrings,
+  type FirebaseAuthStrings,
+} from './i18nFirebaseAuth';
+
+
+
+

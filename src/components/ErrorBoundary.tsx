@@ -2,6 +2,8 @@ import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { Language } from '../types';
 
+import { getUiStrings } from '../i18n';
+
 interface ErrorBoundaryProps {
   children: React.ReactNode;
   language?: Language;
@@ -48,7 +50,7 @@ export class ErrorBoundary extends React.Component<
       return this.props.children;
     }
 
-    const isAr = this.props.language === 'ar';
+    const ui = getUiStrings(this.props.language ?? 'en');
 
     return (
       <div
@@ -61,16 +63,10 @@ export class ErrorBoundary extends React.Component<
           </span>
           <div className="min-w-0 space-y-1">
             <h2 className="text-base font-bold text-[#0F172A] dark:text-white">
-              {isAr
-                ? 'تعذر عرض هذا القسم مؤقتاً'
-                : 'Section Temporarily Unavailable'}
+              {ui.errorBoundaryTitle}
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              {isAr
-                ? 'تم عزل خطأ غير متوقع في واجهة العرض للحفاظ على استقرار المنصة. يمكنك إعادة تحميل القسم دون فقدان بياناتك.'
-                : `An unexpected error was isolated${
-                    this.props.sectionLabel ? ` in ${this.props.sectionLabel}` : ''
-                  } so the rest of City Pulse remains unaffected.`}
+              {ui.errorBoundaryBody}
             </p>
             {this.state.errorMessage && (
               <p className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-[#090D16] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-1.5 break-words">
@@ -87,7 +83,7 @@ export class ErrorBoundary extends React.Component<
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#06130E] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>{isAr ? 'إعادة المحاولة' : 'Reload Section'}</span>
+            <span>{ui.errorBoundaryReload}</span>
           </button>
         </div>
       </div>

@@ -45,7 +45,7 @@ import {
 } from '../data/official2026Baseline';
 import { CityExplorerGoogleMap } from '../components/CityExplorerGoogleMap';
 import { downloadExecutiveBoroughPdf } from '../utils/generateBoroughReportPdf';
-import { TRANSLATIONS } from '../i18n';
+import { getUiStrings, TRANSLATIONS } from '../i18n';
 import { ProximitySafetyRadarBanner } from '../components/ProximitySafetyRadarBanner';
 
 interface CityExplorerPageProps {
@@ -68,6 +68,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
   onNavigate,
 }) => {
   const t = TRANSLATIONS[language];
+  const ui = getUiStrings(language);
   const {
     boroughs: liveBoroughs,
     metrics: liveMetrics,
@@ -297,20 +298,20 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
 
   const activeBoroughLabel = useMemo(() => {
     if (mapBoroughFilter === 'all') {
-      return language === 'ar' ? 'جميع الأحياء الخمسة' : 'All 5 NYC Boroughs';
+      return ui.all5Boroughs;
     }
     const found = displayBoroughs.find((b) => b.id === mapBoroughFilter);
     return found ? (language === 'ar' ? found.nameAr : found.name) : mapBoroughFilter;
-  }, [mapBoroughFilter, displayBoroughs, language]);
+  }, [mapBoroughFilter, displayBoroughs, language, ui.all5Boroughs]);
 
   const activeCategoryLabel = useMemo(() => {
     if (categoryFilter === 'all') {
-      return language === 'ar' ? 'كل تصنيفات 311' : 'All 311 Categories';
+      return ui.allCategories;
     }
     return language === 'ar'
       ? CATEGORY_META[categoryFilter].labelAr
       : CATEGORY_META[categoryFilter].label;
-  }, [categoryFilter, language]);
+  }, [categoryFilter, language, ui.allCategories]);
 
   const hasActiveFilter = mapBoroughFilter !== 'all' || categoryFilter !== 'all';
 
@@ -414,19 +415,13 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
             {activeRole === 'official'
-              ? language === 'ar'
-                ? 'الرئيسية والمؤشرات التنفيذية للأحياء'
-                : 'Executive Overview & Five-Borough Operations'
-              : t.explorerCitizenTitle}
+              ? ui.explorerOfficialTitle
+              : ui.explorerCitizenTitle}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
             {activeRole === 'official'
-              ? language === 'ar'
-                ? 'راقب مؤشرات الأحياء الخمسة، واستكشف البلاغات على الخريطة التفاعلية، وحاكِ توزيع الفرق الميدانية ووقت الاستجابة.'
-                : 'Monitor five-borough KPIs, inspect live 311 hotspots on the interactive map, and model crew allocation impact.'
-              : language === 'ar'
-              ? 'استكشف بلاغات 311 المفتوحة في أحياء نيويورك الخمسة وتعرّف على مؤشرات الشفافية ومستوى الخدمة في حيّك.'
-              : 'Browse active 311 street reports across all five NYC boroughs and inspect neighborhood response transparency.'}
+              ? ui.explorerOfficialSubtitle
+              : ui.explorerCitizenSubtitle}
           </p>
         </div>
 
@@ -460,22 +455,14 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#10B981] hover:bg-[#059669] text-[#06130E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>
-                  {language === 'ar'
-                    ? 'إدارة البلاغات الحية'
-                    : 'Live Dispatch & Triage'}
-                </span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>{ui.officialNav.dispatch}</span>
+                <ArrowUpRight className="w-3.5 h-3.5 rtl:-scale-x-100" />
               </button>
             )}
           </div>
         ) : (
           <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
-            <span className="font-medium">
-              {language === 'ar'
-                ? 'وضع المواطن: الشفافية العامة للأحياء'
-                : 'Citizen View · Public Neighborhood Transparency'}
-            </span>
+            <span className="font-medium">{ui.explorerCitizenBadge}</span>
           </div>
         )}
       </div>
@@ -488,7 +475,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 me-1">
                 <Filter className="w-3.5 h-3.5 text-[#10B981]" />
-                <span>{language === 'ar' ? 'تصفية الأحياء:' : 'Borough:'}</span>
+                <span>{ui.explorerFilterBorough}:</span>
               </span>
               <button
                 type="button"
@@ -499,7 +486,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                     : 'bg-slate-50 dark:bg-[#090D16] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                {language === 'ar' ? 'جميع الأحياء' : 'All Boroughs'}
+                {ui.all5Boroughs}
               </button>
               {displayBoroughs.map((b) => {
                 const active = mapBoroughFilter === b.id;
@@ -603,7 +590,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>{language === 'ar' ? 'إعادة ضبط' : 'Reset'}</span>
+                  <span>{ui.reset}</span>
                 </button>
               )}
             </div>
@@ -613,26 +600,20 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] transition-colors">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>{language === 'ar' ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}</span>
+                <span>{ui.homeKpiTotalLabel}</span>
                 <Activity className="w-4 h-4 text-[#38BDF8]" />
               </div>
               <div className="mt-2 text-2xl font-bold font-mono-tabular text-[#0F172A] dark:text-white">
                 {filteredKpis.totalRequests.toLocaleString()}
               </div>
               <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                {language === 'ar'
-                  ? 'إجمالي بلاغات 311 المسجّلة في النطاق المحدد'
-                  : 'Total logged 311 service tickets in scope'}
+                {ui.homeKpiTotalCaption}
               </p>
               <div className="mt-1 text-[11px] text-[#059669] dark:text-[#10B981] font-mono-tabular flex items-center justify-between gap-2">
                 <span>
                   {!hasActiveFilter
-                    ? language === 'ar'
-                      ? `خط أساس ${OFFICIAL_2026_CORE.shortTotalCompact} · متراكم مفتوح ${officialMetrics.openBacklogPct}%`
-                      : `${OFFICIAL_2026_CORE.shortTotalCompact} baseline · ${officialMetrics.openBacklogPct}% open backlog`
-                    : language === 'ar'
-                    ? `${filteredKpis.openTicketsCount.toLocaleString()} بلاغ مفتوح`
-                    : `${filteredKpis.openTicketsCount.toLocaleString()} open backlog`}
+                    ? `${OFFICIAL_2026_CORE.shortTotalCompact} · ${officialMetrics.openBacklogPct}% ${ui.explorerColOpen}`
+                    : `${filteredKpis.openTicketsCount.toLocaleString()} ${ui.explorerColOpen}`}
                 </span>
                 {hasActiveFilter && (
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
@@ -644,62 +625,42 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
 
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] transition-colors">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>{language === 'ar' ? 'معدل الإغلاق والحل (%)' : 'Resolution Rate %'}</span>
+                <span>{ui.homeKpiResolutionLabel}</span>
                 <CheckCircle2 className="w-4 h-4 text-[#10B981]" />
               </div>
               <div className="mt-2 text-2xl font-bold font-mono-tabular text-[#059669] dark:text-[#10B981]">
                 {filteredKpis.resolutionRatePct.toFixed(2)}%
               </div>
               <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                {language === 'ar'
-                  ? 'نسبة البلاغات المغلقة من إجمالي بلاغات 311'
-                  : 'Share of closed tickets out of total 311 tickets'}
+                {ui.homeKpiResolutionCaption}
               </p>
               <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
                 {mapBoroughFilter === 'all'
-                  ? language === 'ar'
-                    ? `التزام SLA ${OFFICIAL_2026_CORE.slaCompliancePct}% مقابل هدف ${OFFICIAL_2026_CORE.slaTargetPct.toFixed(
-                        1
-                      )}% (-${OFFICIAL_2026_CORE.slaShortfallPct}%)`
-                    : `SLA ${OFFICIAL_2026_CORE.slaCompliancePct}% vs ${OFFICIAL_2026_CORE.slaTargetPct.toFixed(
-                        1
-                      )}% target (-${OFFICIAL_2026_CORE.slaShortfallPct}%)`
-                  : language === 'ar'
-                  ? `التزام SLA للحي ${OFFICIAL_2026_BOROUGHS[mapBoroughFilter].slaCompliancePct}% مقابل هدف 85.0%`
-                  : `${activeBoroughLabel} SLA ${OFFICIAL_2026_BOROUGHS[mapBoroughFilter].slaCompliancePct}% vs 85.0% target`}
+                  ? `SLA ${OFFICIAL_2026_CORE.slaCompliancePct}% / ${OFFICIAL_2026_CORE.slaTargetPct.toFixed(1)}% (-${OFFICIAL_2026_CORE.slaShortfallPct}%)`
+                  : `${activeBoroughLabel} SLA ${OFFICIAL_2026_BOROUGHS[mapBoroughFilter].slaCompliancePct}% / 85.0%`}
               </div>
             </div>
 
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] transition-colors">
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>
-                  {language === 'ar'
-                    ? 'متوسط زمن الإغلاق (ساعات)'
-                    : 'Avg. Resolution Time (Hrs)'}
-                </span>
+                <span>{ui.homeKpiAvgTimeLabel}</span>
                 <Clock className="w-4 h-4 text-amber-500" />
               </div>
               <div className="mt-2 text-2xl font-bold font-mono-tabular text-[#0284C7] dark:text-[#38BDF8]">
-                {filteredKpis.avgWaitTimeHrs.toFixed(2)}{' '}
-                {language === 'ar' ? 'ساعة' : 'hrs'}
+                {filteredKpis.avgWaitTimeHrs.toFixed(2)} {ui.hoursUnit}
               </div>
               <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                {language === 'ar'
-                  ? 'متوسط الوقت من فتح البلاغ حتى إغلاقه (بالساعات)'
-                  : 'Average time from creation to closure (hrs)'}
+                {ui.homeKpiAvgTimeCaption}
               </p>
               <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular">
-                {language === 'ar' ? 'الوسيط:' : 'Median:'}{' '}
-                {(mapBoroughFilter === 'all'
+                {`${(mapBoroughFilter === 'all'
                   ? OFFICIAL_2026_CORE.medianResolutionHrs
                   : OFFICIAL_2026_BOROUGHS[mapBoroughFilter].medianResolutionHrs
-                ).toFixed(2)}{' '}
-                {language === 'ar' ? 'ساعة' : 'hrs'} ·{' '}
-                {language === 'ar' ? 'المحاكاة:' : 'Sim:'}{' '}
-                {mapBoroughFilter === 'all'
-                  ? citywideSummary.avgRes
-                  : activeBorough.projectedResolution}{' '}
-                {language === 'ar' ? 'س' : 'h'}
+                ).toFixed(2)} ${ui.hoursUnit} · Sim: ${
+                  mapBoroughFilter === 'all'
+                    ? citywideSummary.avgRes
+                    : activeBorough.projectedResolution
+                } ${ui.hoursUnit}`}
               </div>
             </div>
 
@@ -821,14 +782,10 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-[#0F172A] dark:text-white">
-                  {language === 'ar'
-                    ? 'خريطة نيويورك التفاعلية لبلاغات 311'
-                    : 'Interactive 5-Borough NYC 311 Hotspot Map'}
+                  {ui.explorerMapTitle}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {language === 'ar'
-                    ? 'اختر أي حي أو نقطة بلاغ 311 لعرض تحليل الذكاء الاصطناعي للمنطقة ومعالم الطوارئ'
-                    : 'Filter by borough or 311 category and click any pin for live AI Neighborhood Hotspot & Emergency Briefs'}
+                  {ui.explorerMapSubtitle}
                 </p>
               </div>
 
@@ -1052,9 +1009,9 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                 >
                   <FileDown className="w-4 h-4" />
                   <span>
-                    {language === 'ar'
-                      ? `تصدير التقرير التنفيذي لحي ${activeBorough.nameAr} (PDF)`
-                      : `Export ${activeBorough.name} Executive PDF Report`}
+                    {`${ui.explorerExportPdfBtn} · ${
+                      language === 'ar' ? activeBorough.nameAr : activeBorough.name
+                    }`}
                   </span>
                 </button>
 
@@ -1073,9 +1030,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                     <div className="flex items-center gap-2">
                       <Sliders className="w-4 h-4 text-[#10B981]" />
                       <h2 className="text-base font-semibold text-[#0F172A] dark:text-white">
-                        {language === 'ar'
-                          ? 'محاكي الموارد ووقت الاستجابة (ماذا لو)'
-                          : 'What-If Resource & SLA Simulator'}
+                        {ui.explorerSimulatorTitle}
                       </h2>
                     </div>
                     <button
@@ -1084,13 +1039,11 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                       className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{language === 'ar' ? 'إعادة ضبط' : 'Reset'}</span>
+                      <span>{ui.explorerSimReset}</span>
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {language === 'ar'
-                      ? 'حرّك المنزلقات لاختبار أثر عدد الفرق والميزانية والعدالة الجغرافية على سرعة الحل وجدول الأحياء أدناه.'
-                      : 'Adjust staffing, budget, and equity sliders to preview projected SLA speed and borough crew allocations below.'}
+                    {ui.explorerSimulatorSubtitle}
                   </p>
                 </div>
 
@@ -1098,12 +1051,10 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                 <div>
                   <div className="flex justify-between text-xs font-medium mb-1.5">
                     <span className="text-slate-700 dark:text-slate-300">
-                      {language === 'ar'
-                        ? 'إجمالي الفرق الميدانية بالمدينة'
-                        : 'Citywide Field Crews'}
+                      {ui.explorerSimCrews}
                     </span>
                     <span className="font-mono-tabular text-[#0F172A] dark:text-white font-semibold">
-                      {totalCrews} {language === 'ar' ? 'فرقة' : 'crews'}
+                      {totalCrews} {ui.crewsUnit}
                     </span>
                   </div>
                   <input
@@ -1121,9 +1072,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                 <div>
                   <div className="flex justify-between text-xs font-medium mb-1.5">
                     <span className="text-slate-700 dark:text-slate-300">
-                      {language === 'ar'
-                        ? 'ميزانية الطوارئ والعمل الإضافي الفصلية'
-                        : 'Quarterly Surge & Overtime Budget'}
+                      {ui.explorerSimOvertime}
                     </span>
                     <span className="font-mono-tabular text-[#0F172A] dark:text-white font-semibold">
                       ${overtimeBudgetM.toFixed(1)}M
@@ -1144,9 +1093,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                 <div>
                   <div className="flex justify-between text-xs font-medium mb-1.5">
                     <span className="text-slate-700 dark:text-slate-300">
-                      {language === 'ar'
-                        ? 'نسبة الفحوصات الوقائية للبنية التحتية'
-                        : 'Preventive Infrastructure Share'}
+                      {ui.explorerSimPreventive}
                     </span>
                     <span className="font-mono-tabular text-[#0F172A] dark:text-white font-semibold">
                       {preventiveSharePct}%
@@ -1167,9 +1114,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                 <div>
                   <div className="flex justify-between text-xs font-medium mb-1.5">
                     <span className="text-slate-700 dark:text-slate-300">
-                      {language === 'ar'
-                        ? 'وزن الأولوية للمناطق الأكثر احتياجاً'
-                        : 'Vulnerable Corridor Equity Weight'}
+                      {ui.explorerSimEquity}
                     </span>
                     <span className="font-mono-tabular text-[#0F172A] dark:text-white font-semibold">
                       {equityBoostWeight}%
@@ -1190,20 +1135,15 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                 <div className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-4">
                   <div className="p-3 rounded bg-slate-50 dark:bg-[#090D16]">
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {language === 'ar'
-                        ? 'متوسط وقت الحل بالمدينة'
-                        : 'Avg Citywide Resolution'}
+                      {ui.explorerSimProjectedRes}
                     </div>
                     <div className="mt-1 text-lg font-bold text-[#0F172A] dark:text-white tabular-nums">
-                      {citywideSummary.avgRes}{' '}
-                      {language === 'ar' ? 'ساعة' : 'hrs'}
+                      {citywideSummary.avgRes} {ui.hoursUnit}
                     </div>
                   </div>
                   <div className="p-3 rounded bg-slate-50 dark:bg-[#090D16]">
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {language === 'ar'
-                        ? 'مؤشر العدالة المتوقع'
-                        : 'Projected Equity Index'}
+                      {ui.explorerSimProjectedEquity}
                     </div>
                     <div className="mt-1 text-lg font-bold text-[#0F172A] dark:text-white tabular-nums">
                       {citywideSummary.avgEq} / 100
@@ -1211,20 +1151,15 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   </div>
                   <div className="p-3 rounded bg-slate-50 dark:bg-[#090D16]">
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {language === 'ar'
-                        ? 'مدة تصفية التراكم'
-                        : 'Backlog Clearance'}
+                      {ui.explorerSimBacklogDays}
                     </div>
                     <div className="mt-1 text-lg font-bold text-[#0F172A] dark:text-white tabular-nums">
-                      {citywideSummary.avgBacklog}{' '}
-                      {language === 'ar' ? 'أيام' : 'days'}
+                      {citywideSummary.avgBacklog} d
                     </div>
                   </div>
                   <div className="p-3 rounded bg-slate-50 dark:bg-[#090D16]">
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {language === 'ar'
-                        ? 'الوفر السنوي المتوقع'
-                        : 'Annual Cost Avoidance'}
+                      {ui.explorerSimAnnualSavings}
                     </div>
                     <div className="mt-1 text-lg font-bold text-[#059669] dark:text-[#10B981] tabular-nums">
                       ${citywideSummary.annualSavingsM}M
@@ -1239,43 +1174,35 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
               <div className="flex items-center gap-2 text-[#10B981]">
                 <ShieldCheck className="w-5 h-5" />
                 <h2 className="text-base font-bold text-[#0F172A] dark:text-white">
-                  {language === 'ar'
-                    ? 'دليل المواطن والسلامة في الحي'
-                    : 'Citizen Neighborhood Safety & Transparency'}
+                  {ui.explorerCitizenCardTitle}
                 </h2>
               </div>
 
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                {language === 'ar'
-                  ? `بصفتك مواطناً مقيماً في نيويورك، يمكنك متابعة البلاغات العامة في حي ${activeBorough.nameAr}، وتقديم بلاغ جديد مع إيصال PDF فوري، أو التدرب عبر أكاديمية السلامة ثلاثية الأبعاد ذات الـ 12 مستوى.`
-                  : `As an NYC Resident, you can inspect public 311 hotspots in ${activeBorough.name}, file a street hazard report with an instant PDF receipt, or train in our 12-level 3D Safety Academy.`}
+                {ui.explorerCitizenCardBody}
               </p>
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 rounded-md bg-slate-50 dark:bg-[#090D16] border border-slate-200 dark:border-slate-800">
                   <div className="text-slate-500 dark:text-slate-400">
-                    {language === 'ar' ? 'نسبة الالتزام بـ SLA' : 'Public SLA Rate'}
+                    {ui.explorerSlaCompliance}
                   </div>
                   <div className="mt-1 text-lg font-bold text-[#059669] dark:text-[#10B981] tabular-nums">
                     {activeBorough.slaCompliancePct.toFixed(1)}%
                   </div>
                   <div className="mt-0.5 text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400">
-                    {language === 'ar'
-                      ? `المدينة ${CITIZEN_2026_CORE.slaCompliancePct}% · الوسيط ${CITIZEN_2026_BOROUGHS[activeBorough.id].medianResolutionHrs.toFixed(2)} س`
-                      : `Citywide ${CITIZEN_2026_CORE.slaCompliancePct}% · Median ${CITIZEN_2026_BOROUGHS[activeBorough.id].medianResolutionHrs.toFixed(2)}h`}
+                    {`NYC ${CITIZEN_2026_CORE.slaCompliancePct}% · ${CITIZEN_2026_BOROUGHS[activeBorough.id].medianResolutionHrs.toFixed(2)} ${ui.hoursUnit}`}
                   </div>
                 </div>
                 <div className="p-3 rounded-md bg-slate-50 dark:bg-[#090D16] border border-slate-200 dark:border-slate-800">
                   <div className="text-slate-500 dark:text-slate-400">
-                    {language === 'ar' ? 'البلاغات النشطة على الخريطة' : 'Live Map Hotspots'}
+                    {ui.explorerOpenTickets}
                   </div>
                   <div className="mt-1 text-lg font-bold text-[#0F172A] dark:text-white tabular-nums">
                     {visibleTickets.length}
                   </div>
                   <div className="mt-0.5 text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400">
-                    {language === 'ar'
-                      ? `${activeBorough.openTickets.toLocaleString()} مفتوح (${CITIZEN_2026_BOROUGHS[activeBorough.id].openBacklogPct}%)`
-                      : `${activeBorough.openTickets.toLocaleString()} open (${CITIZEN_2026_BOROUGHS[activeBorough.id].openBacklogPct}%)`}
+                    {`${activeBorough.openTickets.toLocaleString()} (${CITIZEN_2026_BOROUGHS[activeBorough.id].openBacklogPct}%)`}
                   </div>
                 </div>
               </div>
@@ -1287,12 +1214,8 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   style={{ backgroundColor: 'var(--cp-accent)' }}
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md text-xs font-semibold text-white hover:opacity-95 cursor-pointer"
                 >
-                  <span>
-                    {language === 'ar'
-                      ? 'تقديم بلاغ 311 جديد في هذا الحي'
-                      : 'Submit a New 311 Incident Report'}
-                  </span>
-                  <ArrowUpRight className="w-4 h-4" />
+                  <span>{ui.explorerSubmitTicket}</span>
+                  <ArrowUpRight className="w-4 h-4 rtl:-scale-x-100" />
                 </button>
 
                 <button
@@ -1301,29 +1224,19 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <Gamepad2 className="w-4 h-4 text-[#38BDF8]" />
-                  <span>
-                    {language === 'ar'
-                      ? 'دخول أكاديمية السلامة ثلاثية الأبعاد (12 مستوى)'
-                      : 'Launch 12-Level 3D Safety Academy'}
-                  </span>
+                  <span>{ui.explorerPlayAcademy}</span>
                 </button>
               </div>
 
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                <span>
-                  {language === 'ar'
-                    ? 'هل أنت مسؤول حكومي؟'
-                    : 'Municipal official or policy analyst?'}
-                </span>
+                <span>{ui.roles.official.shortLabel}</span>
                 <button
                   type="button"
                   onClick={() => onChangeRole('official')}
                   className="inline-flex items-center gap-1 font-semibold text-[#0284C7] dark:text-[#38BDF8] hover:underline cursor-pointer"
                 >
                   <Building2 className="w-3 h-3" />
-                  <span>
-                    {language === 'ar' ? 'تبديل إلى مسؤول حكومي' : 'Switch to Official'}
-                  </span>
+                  <span>{ui.explorerSwitchToOfficial}</span>
                 </button>
               </div>
             </div>
@@ -1338,27 +1251,17 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
             <Users className="w-4 h-4 text-[#38BDF8]" />
             <div>
               <h2 className="text-base font-semibold text-[#0F172A] dark:text-white">
-                {t.equityTableTitle}
+                {ui.explorerEquityTableTitle}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isOfficialOrResearcher
-                  ? language === 'ar'
-                    ? 'نموذج حي يعيد احتساب توزيع الفرق والمناطق ذات الأولوية ومستوى الخدمة SLA تلقائياً عند تعديل المحاكي.'
-                    : 'Live model recalculating crew coverage, vulnerable corridors, and projected SLA compliance.'
-                  : language === 'ar'
-                  ? 'جدول شفافية عام للأحياء الخمسة يوضح البلاغات المفتوحة ومعدلات الحل ومتوسط الانتظار.'
-                  : 'Public five-borough transparency table showing open 311 queues and resolution benchmarks.'}
+                {ui.explorerEquityTableSubtitle}
               </p>
             </div>
           </div>
           {isOfficialOrResearcher && (
             <span className="inline-flex items-center gap-1.5 text-xs text-[#059669] dark:text-[#10B981] font-medium">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>
-                {language === 'ar'
-                  ? 'متزامن مع منزلقات المحاكي'
-                  : 'Synced with What-If Sliders'}
-              </span>
+              <span>{ui.liveSync2026}</span>
             </span>
           )}
         </div>
@@ -1367,35 +1270,13 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
           <table className="w-full text-sm text-start border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] text-xs font-medium text-slate-500 dark:text-slate-400">
-                <th className="py-3 px-4 text-start">
-                  {language === 'ar' ? 'الحي' : 'Borough'}
-                </th>
-                <th className="py-3 px-4 text-end">
-                  {language === 'ar' ? 'إجمالي بلاغات 311' : 'Total 311 Requests'}
-                </th>
-                <th className="py-3 px-4 text-end">
-                  {language === 'ar' ? 'البلاغات المفتوحة' : 'Open Tickets'}
-                </th>
-                <th className="py-3 px-4 text-end">
-                  {language === 'ar' ? 'معدل الحل' : 'Resolution Rate'}
-                </th>
-                <th className="py-3 px-4 text-end">
-                  {language === 'ar' ? 'متوسط الانتظار' : 'Avg Wait Time'}
-                </th>
-                <th className="py-3 px-4 text-end">
-                  {isOfficialOrResearcher
-                    ? language === 'ar'
-                      ? 'الفرق المتوقعة'
-                      : 'Projected Crews'
-                    : language === 'ar'
-                    ? 'الفرق الميدانية'
-                    : 'Field Crews'}
-                </th>
-                <th className="py-3 px-4 text-start w-56">
-                  {language === 'ar'
-                    ? 'مؤشر العدالة الجغرافية'
-                    : 'Geographic Equity Index'}
-                </th>
+                <th className="py-3 px-4 text-start">{ui.explorerColBorough}</th>
+                <th className="py-3 px-4 text-end">{ui.explorerColTotal}</th>
+                <th className="py-3 px-4 text-end">{ui.explorerColOpen}</th>
+                <th className="py-3 px-4 text-end">{ui.explorerColResolution}</th>
+                <th className="py-3 px-4 text-end">{ui.explorerColAvgWait}</th>
+                <th className="py-3 px-4 text-end">{ui.explorerColCrews}</th>
+                <th className="py-3 px-4 text-start w-56">{ui.explorerColEquity}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -1424,7 +1305,7 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
                       {b.resolutionRatePct.toFixed(isCitizen || isOfficial ? 2 : 1)}%
                     </td>
                     <td className="py-3.5 px-4 text-end font-mono-tabular text-slate-600 dark:text-slate-300">
-                      {b.avgWaitTimeHrs} {language === 'ar' ? 'ساعة' : 'hrs'}
+                      {b.avgWaitTimeHrs} {ui.hoursUnit}
                     </td>
                     <td className="py-3.5 px-4 text-end font-mono-tabular text-[#0F172A] dark:text-white font-semibold">
                       {b.projectedCrews}

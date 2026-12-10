@@ -1,0 +1,371 @@
+{
+  "entities": {
+    "UserProfilePrefs": {
+      "title": "UserProfilePrefs",
+      "description": "Authenticated user profile metadata and persisted UI preferences (preferred role and language).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Google account display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Verified Google email address (owner-only PII)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Profile avatar URL."
+        },
+        "preferredRole": {
+          "type": "string",
+          "enum": ["citizen", "official", "researcher"],
+          "maxLength": 20,
+          "description": "Persisted workspace role selection."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["ar", "en", "es", "zh", "ru", "bn", "ht", "ko", "it", "fr"],
+          "maxLength": 8,
+          "description": "Persisted interface language code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "photoURL",
+        "preferredRole",
+        "preferredLanguage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedCitizenReport": {
+      "title": "SavedCitizenReport",
+      "description": "NYC 311 incident report submitted by an authenticated citizen and persisted under their account.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "ticketId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "City Pulse 311 tracking ID."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1,
+          "description": "Incident headline."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "Incident description."
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 48,
+          "description": "Incident category key."
+        },
+        "serviceSector": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "NYC 311 service sector."
+        },
+        "borough": {
+          "type": "string",
+          "enum": ["manhattan", "brooklyn", "queens", "bronx", "staten_island"],
+          "maxLength": 24,
+          "description": "NYC borough identifier."
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 220,
+          "description": "Street location of the reported incident."
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["Critical", "High", "Moderate"],
+          "maxLength": 16,
+          "description": "Reported incident severity."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Open", "Dispatched", "Triaged", "In Progress", "Pending Review", "Resolved"],
+          "maxLength": 24,
+          "description": "Live operational status."
+        },
+        "agency": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Assigned NYC agency."
+        },
+        "createdAtLabel": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Formatted submission timestamp label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ticketId",
+        "title",
+        "description",
+        "category",
+        "serviceSector",
+        "borough",
+        "address",
+        "severity",
+        "status",
+        "agency",
+        "createdAtLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BookmarkedTicket": {
+      "title": "BookmarkedTicket",
+      "description": "High-priority 311 incident bookmarked by an authenticated Official or Researcher.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "ticketId": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Bookmarked ticket ID."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1,
+          "description": "Ticket title snapshot."
+        },
+        "borough": {
+          "type": "string",
+          "enum": ["manhattan", "brooklyn", "queens", "bronx", "staten_island"],
+          "maxLength": 24,
+          "description": "Borough ID."
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 220,
+          "description": "Incident street address."
+        },
+        "priorityLevel": {
+          "type": "string",
+          "enum": ["Critical", "High", "Medium", "Low"],
+          "maxLength": 16,
+          "description": "Triage priority level."
+        },
+        "priorityScore": {
+          "type": "number",
+          "description": "Priority score from 0 to 100."
+        },
+        "agency": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Assigned or recommended agency."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Open", "Dispatched", "Triaged", "In Progress", "Pending Review", "Resolved"],
+          "maxLength": 24,
+          "description": "Ticket status snapshot."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional dispatcher or analyst watchlist note."
+        },
+        "savedRole": {
+          "type": "string",
+          "enum": ["official", "researcher", "citizen"],
+          "maxLength": 20,
+          "description": "Active role when bookmarked."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ticketId",
+        "title",
+        "borough",
+        "address",
+        "priorityLevel",
+        "priorityScore",
+        "agency",
+        "status",
+        "note",
+        "savedRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedFilterPreset": {
+      "title": "SavedFilterPreset",
+      "description": "Named filter preset saved by an Official (Dispatch) or Researcher (Trends).",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1,
+          "description": "Human-readable preset name."
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["official_dispatch", "researcher_trends"],
+          "maxLength": 32,
+          "description": "Workspace view where this filter preset applies."
+        },
+        "borough": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Selected borough or all."
+        },
+        "statusFilter": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Dispatch status filter."
+        },
+        "priorityFilter": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Dispatch priority level filter."
+        },
+        "slaFilter": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Dispatch SLA health filter."
+        },
+        "sortMode": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Dispatch sort mode."
+        },
+        "seriesFilter": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Researcher trend sector series filter."
+        },
+        "seasonFilter": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Researcher seasonal filter."
+        },
+        "searchQuery": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional dispatch search query."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "name",
+        "scope",
+        "borough",
+        "statusFilter",
+        "priorityFilter",
+        "slaFilter",
+        "sortMode",
+        "seriesFilter",
+        "seasonFilter",
+        "searchQuery",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfilePrefs" },
+      "description": "Owner-only user profile metadata and persisted preferred role/language."
+    },
+    "/users/{userId}/savedReports/{reportId}": {
+      "schema": { "$ref": "#/entities/SavedCitizenReport" },
+      "description": "Citizen-submitted 311 reports persisted under the signed-in user's account."
+    },
+    "/users/{userId}/bookmarkedTickets/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/BookmarkedTicket" },
+      "description": "High-priority tickets bookmarked by Officials or Researchers."
+    },
+    "/users/{userId}/filterPresets/{presetId}": {
+      "schema": { "$ref": "#/entities/SavedFilterPreset" },
+      "description": "Named filter presets saved by Officials or Researchers."
+    }
+  }
+}

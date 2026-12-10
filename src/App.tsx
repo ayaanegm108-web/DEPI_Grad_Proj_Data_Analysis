@@ -10,6 +10,8 @@ import {
 } from './types';
 import { INITIAL_BADGES } from './data/nycData';
 import { CityDataProvider, useCityData } from './context/CityDataContext';
+import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
+import { getUiStrings, isRtlLanguage } from './i18n';
 import { TopNav } from './components/TopNav';
 import { FloatingCopilotDrawer } from './components/FloatingCopilotDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -81,12 +83,19 @@ function loadStored<T>(key: string, fallback: T): T {
 
 function AppContent() {
   const { tickets, mergeTicket } = useCityData();
+  const {
+    user: firebaseUser,
+    persistedPrefs,
+    prefsLoaded,
+    saveUserPreferences,
+  } = useFirebase();
   const [activeRole, setActiveRole] = useState<AppRole>(() =>
     loadStored<AppRole>(STORAGE_KEYS.role, 'official')
   );
   const [activePage, setActivePage] = useState<PageId>(() =>
     getDefaultPageForRole(loadStored<AppRole>(STORAGE_KEYS.role, 'official'))
   );
+  const [appliedCloudPrefsForUid, setAppliedCloudPrefsForUid] = useState<string | null>(null);
   const [citizenTab, setCitizenTab] = useState<'report' | 'academy'>('report');
   const [academyMissionId, setAcademyMissionId] = useState<number>(1);
 
@@ -142,8 +151,13 @@ function AppContent() {
     } else {
       root.classList.remove('dark');
     }
-    root.setAttribute('dir', theme.language === 'ar' ? 'rtl' : 'ltr');
+    const dir = isRtlLanguage(theme.language) ? 'rtl' : 'ltr';
+    root.setAttribute('dir', dir);
     root.setAttribute('lang', theme.language);
+    if (document.body) {
+      document.body.setAttribute('dir', dir);
+      document.body.setAttribute('lang', theme.language);
+    }
     root.setAttribute('data-accent', theme.accent);
     root.setAttribute('data-font-preset', theme.fontPreset);
     root.style.fontSize =
@@ -183,15 +197,65 @@ function AppContent() {
     }
   }, [profile]);
 
-  const handleUpdateTheme = useCallback((patch: Partial<ThemeSettings>) => {
-    setTheme((prev) => ({ ...prev, ...patch }));
-  }, []);
+  // Apply persisted role & language from Firestore when a signed-in user loads
+  useEffect(() => {
+    if (!firebaseUser) {
+      setAppliedCloudPrefsForUid(null);
+      return;
+    }
+    if (!prefsLoaded || !persistedPrefs) return;
+    if (appliedCloudPrefsForUid === firebaseUser.uid) return;
 
-  const handleChangeRole = useCallback((nextRole: AppRole) => {
-    setActiveRole(nextRole);
-    setActivePage(getDefaultPageForRole(nextRole));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+    setAppliedCloudPrefsForUid(firebaseUser.uid);
+    setActiveRole(persistedPrefs.preferredRole);
+    setActivePage(getDefaultPageForRole(persistedPrefs.preferredRole));
+    setTheme((prev) =>
+      prev.language === persistedPrefs.preferredLanguage
+        ? prev
+        : { ...prev, language: persistedPrefs.preferredLanguage }
+    );
+  }, [firebaseUser, prefsLoaded, persistedPrefs, appliedCloudPrefsForUid]);
+
+  // Reflect Google profile name/email/photo when signed in without wiping local guest fields
+  const effectiveProfile: UserProfile = firebaseUser
+    ? {
+        ...profile,
+        fullName: firebaseUser.displayName || profile.fullName,
+        email: firebaseUser.email || profile.email,
+        avatar: firebaseUser.photoURL || profile.avatar,
+      }
+    : profile;
+
+  const handleUpdateTheme = useCallback(
+    (patch: Partial<ThemeSettings>) => {
+      setTheme((prev) => {
+        const next = { ...prev, ...patch };
+        if (firebaseUser && patch.language && patch.language !== prev.language) {
+          void saveUserPreferences({
+            preferredRole: activeRole,
+            preferredLanguage: next.language,
+          }).catch(() => undefined);
+        }
+        return next;
+      });
+    },
+    [firebaseUser, activeRole, saveUserPreferences]
+  );
+
+  const handleChangeRole = useCallback(
+    (nextRole: AppRole) => {
+      setActiveRole(nextRole);
+      setActivePage(getDefaultPageForRole(nextRole));
+      if (firebaseUser) {
+        void saveUserPreferences({
+          preferredRole: nextRole,
+          preferredLanguage: theme.language,
+        }).catch(() => undefined);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [firebaseUser, theme.language, saveUserPreferences]
+  );
 
   const handleNavigate = useCallback(
     (page: PageId, subTab?: 'report' | 'academy') => {
@@ -239,9 +303,14 @@ function AppContent() {
   }, []);
 
   const hasMapsKey = Boolean(mapsApiKey);
+  const isRtl = isRtlLanguage(theme.language);
+  const ui = getUiStrings(theme.language);
 
   const appShell = (
-    <div className="min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090D16] dark:text-[#F1F5F9] transition-colors duration-150">
+    <div
+      dir={isRtl ? 'rtl' : 'ltr'}
+      className="min-h-screen w-full overflow-x-clip bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090D16] dark:text-[#F1F5F9] transition-colors duration-150"
+    >
       {quotaExceeded && (
         <div
           role="alert"
@@ -251,43 +320,16 @@ function AppContent() {
             <div className="flex items-center gap-2 min-w-0">
               <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>
-                {theme.language === 'ar' ? (
-                  <>
-                    تم الوصول إلى الحصة اليومية لمفتاح خرائط Google التجريبي، لذا قد لا تظهر بعض طبقات الخريطة مؤقتاً. لمواصلة الاستخدام دون قيود، راجع{' '}
-                    <a
-                      href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold underline hover:opacity-80"
-                    >
-                      دليل الحصة اليومية
-                    </a>
-                    .
-                  </>
-                ) : (
-                  <>
-                    Google Maps daily quota reached on the demo key. Some map features may not load. To keep using Maps without limits, switch to your own Google Cloud project or see the{' '}
-                    <a
-                      href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold underline hover:opacity-80"
-                    >
-                      Quota Exceeded guide
-                    </a>
-                    .
-                  </>
-                )}
+                <strong className="font-semibold me-1.5">
+                  {ui.mapsKeyBannerTitle}:
+                </strong>
+                {ui.mapsKeyBannerBody}
               </span>
             </div>
             <button
               type="button"
               onClick={() => setQuotaExceeded(false)}
-              aria-label={
-                theme.language === 'ar'
-                  ? 'إغلاق تنبيه الحصة اليومية'
-                  : 'Dismiss quota warning'
-              }
+              aria-label={ui.mapsKeyDismiss}
               className="p-1 rounded hover:bg-amber-200/60 dark:hover:bg-amber-900 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
@@ -299,7 +341,7 @@ function AppContent() {
       <TopNav
         activePage={activePage}
         activeRole={activeRole}
-        profile={profile}
+        profile={effectiveProfile}
         onChangeRole={handleChangeRole}
         onNavigate={handleNavigate}
         theme={theme}
@@ -325,6 +367,12 @@ function AppContent() {
                   ? targetPage
                   : getDefaultPageForRole(role)
               );
+              if (firebaseUser) {
+                void saveUserPreferences({
+                  preferredRole: role,
+                  preferredLanguage: theme.language,
+                }).catch(() => undefined);
+              }
               if (role === 'citizen' && targetPage === 'citizen' && subTab) {
                 setCitizenTab(subTab);
               }
@@ -467,9 +515,11 @@ function AppContent() {
 export default function App() {
   return (
     <ErrorBoundary sectionLabel="City Pulse Application">
-      <CityDataProvider>
-        <AppContent />
-      </CityDataProvider>
+      <FirebaseProvider>
+        <CityDataProvider>
+          <AppContent />
+        </CityDataProvider>
+      </FirebaseProvider>
     </ErrorBoundary>
   );
 }

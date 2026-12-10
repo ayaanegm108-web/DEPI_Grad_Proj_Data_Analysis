@@ -10,6 +10,12 @@ import {
 } from 'lucide-react';
 import { BoroughId, Language } from '../types';
 import { useCityData } from '../context/CityDataContext';
+import {
+  SavedFilterPresetDoc,
+  useFirebase,
+} from '../context/FirebaseContext';
+import { getUiStrings } from '../i18n';
+import { SavedWatchlistPresetsPanel } from '../components/SavedWatchlistPresetsPanel';
 
 interface ResearcherTrendsPageProps {
   language: Language;
@@ -215,7 +221,9 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
   language,
 }) => {
   const isAr = language === 'ar';
-  const { boroughs, metrics } = useCityData();
+  const ui = getUiStrings(language);
+  const { boroughs } = useCityData();
+  const { saveFilterPreset } = useFirebase();
 
   const [selectedSeries, setSelectedSeries] = useState<TrendSeriesId>('all');
   const [seasonFilter, setSeasonFilter] = useState<SeasonFilter>('all');
@@ -228,37 +236,64 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
   } | null>(null);
   const [selectedDistrictId, setSelectedDistrictId] = useState<string>('qn-corona');
 
+  const handleApplyResearchPreset = (preset: SavedFilterPresetDoc) => {
+    const validSeries: TrendSeriesId[] = ['all', 'roads', 'housing', 'health', 'water'];
+    const validSeasons: SeasonFilter[] = ['all', 'winter', 'summer', 'storm'];
+    const validBoroughs: Array<BoroughId | 'all'> = [
+      'all',
+      'manhattan',
+      'brooklyn',
+      'queens',
+      'bronx',
+      'staten_island',
+    ];
+    if (validSeries.includes(preset.seriesFilter as TrendSeriesId)) {
+      setSelectedSeries(preset.seriesFilter as TrendSeriesId);
+    }
+    if (validSeasons.includes(preset.seasonFilter as SeasonFilter)) {
+      setSeasonFilter(preset.seasonFilter as SeasonFilter);
+    }
+    if (validBoroughs.includes(preset.borough as BoroughId | 'all')) {
+      setHeatmapBorough(preset.borough as BoroughId | 'all');
+    }
+  };
+
+  const handleSaveResearchPreset = async (name: string) => {
+    return saveFilterPreset({
+      name,
+      scope: 'researcher_trends',
+      borough: heatmapBorough,
+      seriesFilter: selectedSeries,
+      seasonFilter,
+    });
+  };
+
   const seriesMeta: Record<
     TrendSeriesId,
-    { labelEn: string; labelAr: string; stroke: string; fill: string }
+    { label: string; stroke: string; fill: string }
   > = {
     all: {
-      labelEn: 'All 2026 311 Tickets (3.60M)',
-      labelAr: 'إجمالي بلاغات 2026 (3.60M)',
+      label: ui.trendsSeriesAll,
       stroke: '#38BDF8',
       fill: 'rgba(56, 189, 248, 0.16)',
     },
     roads: {
-      labelEn: 'Roads & Traffic (45.2%)',
-      labelAr: 'الطرق والمرور (45.2%)',
+      label: ui.trendsSeriesRoads,
       stroke: '#10B981',
       fill: 'rgba(16, 185, 129, 0.16)',
     },
     housing: {
-      labelEn: 'Housing & Buildings (32.8%)',
-      labelAr: 'الإسكان والمباني (32.8%)',
+      label: ui.trendsSeriesHousing,
       stroke: '#F59E0B',
       fill: 'rgba(245, 158, 11, 0.16)',
     },
     health: {
-      labelEn: 'Public Health & Env (13.7%)',
-      labelAr: 'الصحة والبيئة (13.7%)',
+      label: ui.trendsSeriesHealth,
       stroke: '#A78BFA',
       fill: 'rgba(167, 139, 250, 0.16)',
     },
     water: {
-      labelEn: 'Water & Sewer (8.4%)',
-      labelAr: 'المياه والصرف (8.4%)',
+      label: ui.trendsSeriesWater,
       stroke: '#FB7185',
       fill: 'rgba(251, 113, 133, 0.16)',
     },
@@ -325,39 +360,44 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800">
         <div>
           <p className="text-xs font-medium text-[#059669] dark:text-[#10B981]">
-            {isAr
-              ? 'مساحة عمل الباحث الأكاديمي · 3,598,826 سجل موثق (3.60M) · عام 2026 فقط'
-              : 'Academic Urban Analytics Lab · 3,598,826 (3.60M) Verified Records (Calendar Year 2026 Only)'}
+            {ui.trendsBadge}
           </p>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
-            {isAr ? 'مستكشف البيانات والأنماط الزمنية (2026)' : 'Data Explorer & Trends (2026)'}
+            {ui.trendsTitle}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {isAr
-              ? 'تحليل الاتجاهات الشهرية لعام 2026 (يناير – ديسمبر)، خرائط ذروة الساعات، ومقارنة الأحياء الخمسة على مجموعة بيانات 2026 المنقّاة.'
-              : 'Explore 2026 monthly complaint curves (Jan – Dec 2026), 7-day peak-hour intensity heatmaps, and five-borough equity regressions.'}
+            {ui.trendsSubtitle}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-xs font-mono-tabular text-slate-600 dark:text-slate-300">
           <span>
-            {isAr ? 'نموذج 2026 الموثق:' : '2026 Verified Corpus:'}{' '}
+            {ui.trendsColTotal}:{' '}
             <strong className="text-[#0F172A] dark:text-white">3,598,826</strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            {isAr ? 'معدل الإغلاق:' : 'Closure Rate:'}{' '}
+            {ui.trendsColClosure}:{' '}
             <strong className="text-[#10B981]">93.86%</strong>
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            {isAr ? 'متوسط / وسيط:' : 'Avg / Median:'}{' '}
+            {ui.trendsColAvgRes}:{' '}
             <strong className="text-[#38BDF8]">
-              {isAr ? '140.27 س / 7.32 س' : '140.27 hrs / 7.32 hrs'}
+              140.27 {ui.hoursUnit} / 7.32 {ui.hoursUnit}
             </strong>
           </span>
         </div>
       </div>
+
+      {/* Saved Filter Presets & Bookmarks (Firestore) */}
+      <SavedWatchlistPresetsPanel
+        language={language}
+        scope="researcher_trends"
+        showWatchlist={false}
+        onApplyPreset={handleApplyResearchPreset}
+        onSaveCurrentPreset={handleSaveResearchPreset}
+      />
 
       {/* Section 1: 2026 Monthly Complaint Trends (Jan – Dec 2026) */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1624] overflow-hidden">
@@ -366,14 +406,10 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
             <TrendingUp className="w-4 h-4 text-[#38BDF8]" />
             <div>
               <h2 className="text-sm sm:text-base font-bold text-[#0F172A] dark:text-white">
-                {isAr
-                  ? 'الاتجاهات الشهرية للبلاغات لعام 2026 (يناير – ديسمبر 2026)'
-                  : '2026 Monthly Complaint Trends (Jan – Dec 2026)'}
+                {ui.trendsMonthlyTitle}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isAr
-                  ? 'نموذج عام 2026 فقط (3,598,826 سجل موثق) عبر 4 قطاعات خدمة — اختر القطاع والنافذة الموسمية لاستعراض الذروة الشهرية.'
-                  : 'Cleaned calendar-year 2026 dataset only (3,598,826 records) across 4 derived Service Sectors — toggle sector and seasonal focus.'}
+                {ui.trendsMonthlySubtitle}
               </p>
             </div>
           </div>
@@ -381,10 +417,10 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                { id: 'all', en: 'Full Year', ar: 'السنة الكاملة' },
-                { id: 'winter', en: 'Winter Heating', ar: 'ذروة الشتاء' },
-                { id: 'summer', en: 'Summer Peak', ar: 'ذروة الصيف' },
-                { id: 'storm', en: 'Storm Events', ar: 'العواصف والأمطار' },
+                { id: 'all', label: ui.trendsSeasonAll },
+                { id: 'winter', label: ui.trendsSeasonWinter },
+                { id: 'summer', label: ui.trendsSeasonSummer },
+                { id: 'storm', label: ui.trendsSeasonStorm },
               ] as const
             ).map((s) => (
               <button
@@ -397,7 +433,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                     : 'bg-slate-50 dark:bg-[#090D16] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:text-[#0F172A] dark:hover:text-white'
                 }`}
               >
-                {isAr ? s.ar : s.en}
+                {s.label}
               </button>
             ))}
           </div>
@@ -424,7 +460,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
                       className="w-2.5 h-2.5 rounded-sm shrink-0"
                       style={{ backgroundColor: seriesMeta[sid].stroke }}
                     />
-                    <span>{isAr ? seriesMeta[sid].labelAr : seriesMeta[sid].labelEn}</span>
+                    <span>{seriesMeta[sid].label}</span>
                   </button>
                 );
               })}
@@ -433,7 +469,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D16] p-4">
               <div className="flex items-center justify-between text-xs mb-2">
                 <span className="font-semibold text-[#0F172A] dark:text-white">
-                  {isAr ? activeSeriesColor.labelAr : activeSeriesColor.labelEn}
+                  {activeSeriesColor.label}
                 </span>
                 <span className="font-mono-tabular text-slate-600 dark:text-slate-300">
                   {isAr ? activeTrendPoint.labelAr : activeTrendPoint.label}:{' '}
@@ -513,9 +549,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A] dark:text-white">
                 <Calendar className="w-3.5 h-3.5 text-amber-500" />
-                <span>
-                  {isAr ? 'مؤشر الموسمية الشهري (100 = المتوسط)' : 'Monthly Seasonality Index (100 = Avg)'}
-                </span>
+                <span>{ui.trendsSeasonalityTitle}</span>
               </div>
             </div>
 
@@ -556,9 +590,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
               <Flame className="w-4 h-4 text-amber-500" />
               <div>
                 <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
-                  {isAr
-                    ? 'خريطة حرارة ذروة الساعات (الأيام × الفترات الزمنية)'
-                    : 'Peak-Hour Intensity Heatmap (Day × 2-Hour Window)'}
+                  {ui.trendsHeatmapTitle}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isAr
@@ -569,12 +601,12 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
             </div>
 
             <select
-              aria-label={isAr ? 'اختر الحي لخريطة ذروة الساعات' : 'Select borough for peak-hour heatmap'}
+              aria-label={ui.explorerFilterBorough}
               value={heatmapBorough}
               onChange={(e) => setHeatmapBorough(e.target.value as BoroughId | 'all')}
               className="px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white"
             >
-              <option value="all">{isAr ? 'جميع الأحياء الخمسة' : 'All 5 Boroughs'}</option>
+              <option value="all">{ui.all5Boroughs}</option>
               {boroughs.map((b) => (
                 <option key={b.id} value={b.id}>
                   {isAr ? b.nameAr : b.name}
@@ -690,9 +722,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
               <Scale className="w-4 h-4 text-[#10B981]" />
               <div>
                 <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
-                  {isAr
-                    ? 'ارتباط مؤشر العدالة الجغرافية بوقت الانتظار'
-                    : 'Equity Index vs. Resolution Wait Time'}
+                  {ui.trendsEquityTitle}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isAr
@@ -819,28 +849,24 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
           <div className="flex items-center gap-2">
             <BarChart3 className="w-4 h-4 text-[#38BDF8]" />
             <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
-              {isAr
-                ? 'ملخص المقارنة الإحصائية بين الأحياء الخمسة (عام 2026 فقط)'
-                : 'Five-Borough Statistical Summary Table (2026 Verified Model)'}
+              {ui.trendsBoroughTableTitle}
             </h2>
           </div>
           <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
-            {isAr
-              ? 'إجمالي 2026: 3,598,826 · إغلاق 93.86% · متوسط 140.27 س (وسيط 7.32 س)'
-              : '2026 Total: 3,598,826 · 93.86% Closure · 140.27 hrs Avg (7.32 hrs Median)'}
+            {ui.trendsBoroughTableSubtitle}
           </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-start border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] text-slate-500 dark:text-slate-400">
-                <th className="py-3 px-4 text-start font-medium">{isAr ? 'الحي' : 'Borough'}</th>
-                <th className="py-3 px-4 text-end font-medium">{isAr ? 'إجمالي بلاغات 2026' : '2026 Total Records'}</th>
-                <th className="py-3 px-4 text-end font-medium">{isAr ? 'الحصة %' : 'Share %'}</th>
-                <th className="py-3 px-4 text-end font-medium">{isAr ? 'نسبة الإغلاق' : 'Closure %'}</th>
-                <th className="py-3 px-4 text-end font-medium">{isAr ? 'متوسط / وسيط (ساعة)' : 'Avg / Median (hrs)'}</th>
-                <th className="py-3 px-4 text-end font-medium">{isAr ? 'مؤشر العدالة' : 'Equity Index'}</th>
-                <th className="py-3 px-4 text-start font-medium">{isAr ? 'الشكوى المهيمنة' : 'Primary Driver'}</th>
+                <th className="py-3 px-4 text-start font-medium">{ui.trendsColBorough}</th>
+                <th className="py-3 px-4 text-end font-medium">{ui.trendsColTotal}</th>
+                <th className="py-3 px-4 text-end font-medium">{ui.trendsColShare}</th>
+                <th className="py-3 px-4 text-end font-medium">{ui.trendsColClosure}</th>
+                <th className="py-3 px-4 text-end font-medium">{ui.trendsColAvgRes} / {ui.trendsColMedian}</th>
+                <th className="py-3 px-4 text-end font-medium">{ui.trendsColEquity}</th>
+                <th className="py-3 px-4 text-start font-medium">{ui.trendsColTopIssue}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -871,7 +897,7 @@ export const ResearcherTrendsPage: React.FC<ResearcherTrendsPageProps> = ({
               ))}
               <tr className="bg-slate-50/90 dark:bg-[#090D16] font-semibold">
                 <td className="py-3 px-4 text-[#0F172A] dark:text-white">
-                  {isAr ? 'الإجمالي على مستوى نيويورك (2026)' : 'NYC Citywide Total (2026)'}
+                  {ui.trendsCitywideRow}
                 </td>
                 <td className="py-3 px-4 text-end font-mono-tabular text-[#0F172A] dark:text-white">
                   3,598,826

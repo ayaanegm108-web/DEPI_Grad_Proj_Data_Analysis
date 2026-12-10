@@ -13,7 +13,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { Language } from '../types';
-import { TRANSLATIONS } from '../i18n';
+import { getUiStrings, TRANSLATIONS } from '../i18n';
 import { CITIZEN_2026_CORE } from '../data/citizen2026Baseline';
 
 export type PowerBiDashboardMode = 'live' | 'hist' | 'agency' | 'temporal';
@@ -117,6 +117,7 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
   onSwitchToBuiltIn,
 }) => {
   const t = TRANSLATIONS[language];
+  const ui = getUiStrings(language);
   const isAr = language === 'ar';
   const [dashboardMode, setDashboardMode] = useState<PowerBiDashboardMode>('live');
   const [isLoaded, setIsLoaded] = useState(false);
@@ -205,13 +206,7 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
               </span>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm sm:text-base font-bold tracking-tight text-white">
-                  {isCitizenMode
-                    ? isAr
-                      ? 'لوحات شفافية المواطن (City Pulse)'
-                      : 'Citizen Transparency Dashboards'
-                    : isAr
-                    ? 'لوحة تحليلات City Pulse التنفيذية (4 صفحات)'
-                    : 'Executive City Pulse Analytics (4 Dashboards)'}
+                  {isCitizenMode ? ui.pbiCitizenHeader : ui.pbiOfficialHeader}
                 </h2>
               </div>
             </div>
@@ -219,11 +214,7 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
             {!isCitizenMode && (
               <div className="inline-flex items-start sm:items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1E293B]/70 border border-[#38BDF8]/20 text-[11px] leading-snug text-slate-300">
                 <Info className="w-3.5 h-3.5 text-[#38BDF8] shrink-0 mt-0.5 sm:mt-0" />
-                <span>
-                  {isAr
-                    ? 'متاح للمسؤولين: جميع لوحات Power BI الأربعة (التنفيذية + العامة).'
-                    : 'Official Workspace: All 4 Power BI dashboards unlocked.'}
-                </span>
+                <span>{ui.pbiOfficialBanner}</span>
               </div>
             )}
           </div>
@@ -240,13 +231,7 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
                 <Maximize2 className="w-3.5 h-3.5 text-[#38BDF8]" />
               )}
               <span>
-                {isFullscreen
-                  ? isAr
-                    ? 'إنهاء ملء الشاشة'
-                    : 'Exit Full Screen'
-                  : isAr
-                  ? 'ملء الشاشة'
-                  : 'Full Screen'}
+                {isFullscreen ? ui.pbiExitFullScreen : ui.pbiFullScreen}
               </span>
             </button>
             {headerActions}
@@ -290,11 +275,7 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
                   }`}
                 />
                 <span>
-                  {isCitizenMode
-                    ? isAr
-                      ? `النظرة العامة (${CITIZEN_2026_CORE.shortTotalLabel} سجل)`
-                      : `Overview (${CITIZEN_2026_CORE.shortTotalLabel} Records)`
-                    : t.historicalAnalysisBtn}
+                  {isCitizenMode ? ui.pbiOverviewLabel : t.historicalAnalysisBtn}
                 </span>
               </button>
 
@@ -314,11 +295,7 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
                       dashboardMode === 'agency' ? 'text-white' : 'text-amber-400'
                     }`}
                   />
-                  <span>
-                    {isAr
-                      ? POWERBI_DASHBOARDS.agency.labelAr
-                      : POWERBI_DASHBOARDS.agency.labelEn}
-                  </span>
+                  <span>{ui.pbiAgencyLabel}</span>
                 </button>
               )}
 
@@ -338,11 +315,7 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
                       dashboardMode === 'temporal' ? 'text-white' : 'text-teal-400'
                     }`}
                   />
-                  <span>
-                    {isAr
-                      ? POWERBI_DASHBOARDS.temporal.labelAr
-                      : POWERBI_DASHBOARDS.temporal.labelEn}
-                  </span>
+                  <span>{ui.pbiTemporalLabel}</span>
                 </button>
               )}
             </div>
@@ -355,13 +328,11 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
                 ? t.liveReportsDesc
                 : dashboardMode === 'hist'
                 ? isCitizenMode
-                  ? isAr
-                    ? `تحليل شامل لبيانات نيويورك 311 (${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق · ${CITIZEN_2026_CORE.slaCompliancePct}% SLA · ${CITIZEN_2026_CORE.resolutionRatePct}% إغلاق).`
-                    : `Comprehensive historical analysis of NYC 311 data (${CITIZEN_2026_CORE.totalRequests.toLocaleString()} Verified Records · ${CITIZEN_2026_CORE.slaCompliancePct}% SLA · ${CITIZEN_2026_CORE.resolutionRatePct}% Closure).`
+                  ? `${t.historicalAnalysisDesc} (${CITIZEN_2026_CORE.totalRequests.toLocaleString()} · ${CITIZEN_2026_CORE.slaCompliancePct}% SLA · ${CITIZEN_2026_CORE.resolutionRatePct}%)`
                   : t.historicalAnalysisDesc
-                : isAr
-                ? activeDashboard.descAr
-                : activeDashboard.descEn}
+                : dashboardMode === 'agency'
+                ? ui.pbiAgencyDesc
+                : ui.pbiTemporalDesc}
             </p>
           </div>
         )}
@@ -393,15 +364,17 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
             </div>
             <div className="space-y-1">
               <p className="text-xs sm:text-sm font-semibold text-white">
-                {isAr
-                  ? `جارٍ تحميل ${activeDashboard.labelAr}...`
-                  : `Loading ${activeDashboard.labelEn}...`}
+                {ui.pbiLoadingPrefix}{' '}
+                {dashboardMode === 'live'
+                  ? t.liveReportsBtn
+                  : dashboardMode === 'hist'
+                  ? ui.pbiOverviewLabel
+                  : dashboardMode === 'agency'
+                  ? ui.pbiAgencyLabel
+                  : ui.pbiTemporalLabel}
+                ...
               </p>
-              <p className="text-[11px] text-slate-400">
-                {isAr
-                  ? 'الاتصال بخدمة Microsoft Power BI'
-                  : 'Connecting to Microsoft Power BI interactive report'}
-              </p>
+              <p className="text-[11px] text-slate-400">{ui.pbiConnecting}</p>
             </div>
           </div>
 
@@ -430,18 +403,14 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
           <Info className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0 mt-0.5" />
           <div className="min-w-0 space-y-0.5">
             <div className="font-semibold text-[#0F172A] dark:text-white">
-              {isCitizenMode
-                ? isAr
-                  ? `المصدر: Microsoft Power BI · ${activeDashboard.labelAr} · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel})`
-                  : `Source: Microsoft Power BI · ${activeDashboard.labelEn} · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} Verified Records (${CITIZEN_2026_CORE.shortTotalLabel})`
-                : isAr
-                ? `المصدر: Microsoft Power BI · ${activeDashboard.labelAr} · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel})`
-                : `Source: Microsoft Power BI · ${activeDashboard.labelEn} · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} Verified Records (${CITIZEN_2026_CORE.shortTotalLabel})`}
+              {`${ui.pbiSourcePrefix} · ${
+                isAr ? activeDashboard.labelAr : activeDashboard.labelEn
+              } · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} (${
+                CITIZEN_2026_CORE.shortTotalLabel
+              })`}
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-              {isAr
-                ? 'إذا طلب المتصفح تسجيل الدخول إلى Microsoft أو كانت ملفات الارتباط مقيّدة للعرض المضمّن، يمكنك فتح التقرير مباشرة في Power BI أو التبديل إلى الملخص المدمج المتزامن.'
-                : 'If Microsoft sign-in or browser privacy settings restrict the embedded frame, open this report directly in Power BI or switch to the synced built-in summary.'}
+              {ui.pbiFallbackHelp}
             </p>
           </div>
         </div>
@@ -463,9 +432,7 @@ export const LivePowerBiEmbed: React.FC<LivePowerBiEmbedProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-xs font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
             >
               <LayoutGrid className="w-3.5 h-3.5 text-[#10B981]" />
-              <span>
-                {isAr ? 'الملخص المدمج المتزامن' : 'Synced Built-in Summary'}
-              </span>
+              <span>{ui.pbiSyncedSummaryBtn}</span>
             </button>
           )}
         </div>

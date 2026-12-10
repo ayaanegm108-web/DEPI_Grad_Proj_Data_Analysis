@@ -1,0 +1,426 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL SECURITY PRIMITIVES ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTicketId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidRole(val) {
+      return val is string && val.size() <= 20 && val in ['citizen', 'official', 'researcher'];
+    }
+
+    function isValidLanguage(val) {
+      return val is string && val.size() <= 8 && val in ['ar', 'en', 'es', 'zh', 'ru', 'bn', 'ht', 'ko', 'it', 'fr'];
+    }
+
+    function isValidBorough(val) {
+      return val is string && val.size() <= 24 && val in ['manhattan', 'brooklyn', 'queens', 'bronx', 'staten_island'];
+    }
+
+    function isValidSeverity(val) {
+      return val is string && val.size() <= 16 && val in ['Critical', 'High', 'Moderate'];
+    }
+
+    function isValidPriority(val) {
+      return val is string && val.size() <= 16 && val in ['Critical', 'High', 'Medium', 'Low'];
+    }
+
+    function isValidTicketStatus(val) {
+      return val is string && val.size() <= 24 && val in ['Open', 'Dispatched', 'Triaged', 'In Progress', 'Pending Review', 'Resolved'];
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+    function isValidUserProfilePrefs(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'preferredRole',
+          'preferredLanguage',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'preferredRole',
+          'preferredLanguage',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 200
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && isValidRole(data.preferredRole)
+        && isValidLanguage(data.preferredLanguage)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedCitizenReport(data, userId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'ticketId',
+          'title',
+          'description',
+          'category',
+          'serviceSector',
+          'borough',
+          'address',
+          'severity',
+          'status',
+          'agency',
+          'createdAtLabel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'ticketId',
+          'title',
+          'description',
+          'category',
+          'serviceSector',
+          'borough',
+          'address',
+          'severity',
+          'status',
+          'agency',
+          'createdAtLabel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && isValidTicketId(data.ticketId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 1200
+        && data.category is string && data.category.size() <= 48
+        && data.serviceSector is string && data.serviceSector.size() <= 64
+        && isValidBorough(data.borough)
+        && data.address is string && data.address.size() <= 220
+        && isValidSeverity(data.severity)
+        && isValidTicketStatus(data.status)
+        && data.agency is string && data.agency.size() <= 64
+        && data.createdAtLabel is string && data.createdAtLabel.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookmarkedTicket(data, userId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'ticketId',
+          'title',
+          'borough',
+          'address',
+          'priorityLevel',
+          'priorityScore',
+          'agency',
+          'status',
+          'note',
+          'savedRole',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'ticketId',
+          'title',
+          'borough',
+          'address',
+          'priorityLevel',
+          'priorityScore',
+          'agency',
+          'status',
+          'note',
+          'savedRole',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && isValidTicketId(data.ticketId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isValidBorough(data.borough)
+        && data.address is string && data.address.size() <= 220
+        && isValidPriority(data.priorityLevel)
+        && data.priorityScore is number && data.priorityScore >= 0 && data.priorityScore <= 100
+        && data.agency is string && data.agency.size() <= 64
+        && isValidTicketStatus(data.status)
+        && data.note is string && data.note.size() <= 300
+        && isValidRole(data.savedRole)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFilterPreset(data, userId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'name',
+          'scope',
+          'borough',
+          'statusFilter',
+          'priorityFilter',
+          'slaFilter',
+          'sortMode',
+          'seriesFilter',
+          'seasonFilter',
+          'searchQuery',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'name',
+          'scope',
+          'borough',
+          'statusFilter',
+          'priorityFilter',
+          'slaFilter',
+          'sortMode',
+          'seriesFilter',
+          'seasonFilter',
+          'searchQuery',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.scope is string && data.scope.size() <= 32 && data.scope in ['official_dispatch', 'researcher_trends']
+        && data.borough is string && data.borough.size() <= 24
+        && data.statusFilter is string && data.statusFilter.size() <= 24
+        && data.priorityFilter is string && data.priorityFilter.size() <= 16
+        && data.slaFilter is string && data.slaFilter.size() <= 24
+        && data.sortMode is string && data.sortMode.size() <= 32
+        && data.seriesFilter is string && data.seriesFilter.size() <= 24
+        && data.seasonFilter is string && data.seasonFilter.size() <= 24
+        && data.searchQuery is string && data.searchQuery.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ==================== COLLECTION MATCH BLOCKS ====================
+
+    // 1. User Profile & Persisted Role/Language Preferences (Owner-Only PII Isolation)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfilePrefs(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfilePrefs(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update persisted preferences or synced Google profile metadata
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'email',
+            'photoURL',
+            'preferredRole',
+            'preferredLanguage',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+
+      // 2. Citizen Saved Reports Subcollection (Master Gate Enforced)
+      match /savedReports/{reportId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(reportId)
+          && parentUserExists(userId);
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid
+          && parentUserExists(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(reportId)
+          && isValidSavedCitizenReport(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(reportId)
+          && isValidSavedCitizenReport(incoming(), userId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().ticketId == existing().ticketId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status != 'Resolved'
+          && parentUserExists(userId)
+          && (
+            // Action: Sync live dispatch status / assigned agency for non-terminal report
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'agency',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(reportId)
+          && parentUserExists(userId);
+      }
+
+      // 3. Official / Researcher Bookmarked High-Priority Tickets (Master Gate Enforced)
+      match /bookmarkedTickets/{bookmarkId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && parentUserExists(userId);
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid
+          && parentUserExists(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && isValidBookmarkedTicket(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && isValidBookmarkedTicket(incoming(), userId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().ticketId == existing().ticketId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && (
+            // Action: Update bookmark triage snapshot or note
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'priorityLevel',
+              'priorityScore',
+              'agency',
+              'status',
+              'note',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && parentUserExists(userId);
+      }
+
+      // 4. Official / Researcher Saved Filter Presets (Master Gate Enforced)
+      match /filterPresets/{presetId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && parentUserExists(userId);
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid
+          && parentUserExists(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && isValidFilterPreset(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && isValidFilterPreset(incoming(), userId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().scope == existing().scope
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && (
+            // Action: Rename or update filter criteria within the same workspace scope
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'borough',
+              'statusFilter',
+              'priorityFilter',
+              'slaFilter',
+              'sortMode',
+              'seriesFilter',
+              'seasonFilter',
+              'searchQuery',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(presetId)
+          && parentUserExists(userId);
+      }
+    }
+  }
+}

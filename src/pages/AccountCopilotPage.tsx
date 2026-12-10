@@ -41,7 +41,7 @@ import {
   NYC_DEMO_LOCATIONS,
 } from '../data/civicFeaturesData';
 import { useCityData } from '../context/CityDataContext';
-import { TRANSLATIONS } from '../i18n';
+import { getUiStrings, TRANSLATIONS } from '../i18n';
 import { ANIMAL_AVATARS, CitizenAvatar } from '../components/CitizenAvatar';
 
 interface AccountCopilotPageProps {
@@ -88,6 +88,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
   onSaveProfile,
 }) => {
   const t = TRANSLATIONS[language];
+  const ui = getUiStrings(language);
   const isAr = language === 'ar';
   const isCitizen = activeRole === 'citizen';
   const isOfficial = activeRole === 'official';
@@ -419,12 +420,10 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 : 'Municipal Command Configuration · n8n Webhook & AI Copilot Engine'}
             </p>
             <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
-              {isAr ? 'إعدادات الجهة والمساعد الذكي' : 'Agency & Copilot Settings'}
+              {ui.accountOfficialTitle}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              {isAr
-                ? 'أدر ربط Webhook مع n8n، ومزود المساعد الذكي، وبيانات الجهة المسؤولة عن الفرز.'
-                : 'Configure external n8n automation webhooks, active AI Copilot engine routing, and municipal agency credentials.'}
+              {ui.accountOfficialSubtitle}
             </p>
           </div>
 
@@ -443,9 +442,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
               <Webhook className="w-4 h-4 text-[#38BDF8]" />
               <div>
                 <h2 className="text-base font-bold text-[#0F172A] dark:text-white">
-                  {isAr
-                    ? 'محرك المساعد الذكي وتكامل n8n Webhook'
-                    : 'AI Copilot Engine & n8n Webhook Integration'}
+                  {ui.accountWebhookTitle}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isAr
@@ -571,9 +568,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                     ? isAr
                       ? 'جارٍ الاختبار...'
                       : 'Testing...'
-                    : isAr
-                    ? 'اختبار رابط n8n Webhook'
-                    : 'Test n8n Webhook'}
+                    : ui.accountWebhookTestBtn}
                 </span>
               </button>
             </div>
@@ -586,9 +581,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 <Database className="w-4 h-4 text-[#10B981] shrink-0 mt-1" />
                 <div>
                   <h2 className="text-base font-bold text-[#0F172A] dark:text-white">
-                    {isAr
-                      ? 'استيراد ومزامنة إحصاءات Power BI (JSON)'
-                      : 'Import / Sync Power BI Stats JSON'}
+                    {ui.accountPowerBiSyncTitle}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {isAr
@@ -624,7 +617,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-xs font-semibold text-[#0F172A] dark:text-white hover:border-[#38BDF8]/60 cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5 text-[#38BDF8]" />
-                <span>{isAr ? 'رفع ملف Stats JSON' : 'Upload Stats .JSON'}</span>
+                <span>{ui.accountUploadJsonBtn}</span>
               </button>
               <input
                 ref={statsFileInputRef}
@@ -667,7 +660,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-slate-500 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-[#10B981]" />
-                <span>{isAr ? 'تحميل قالب JSON' : 'Download JSON Template'}</span>
+                <span>{ui.accountDownloadTemplateBtn}</span>
               </button>
 
               {statsOverride && (
@@ -688,11 +681,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>
-                    {isAr
-                      ? `استعادة ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} الافتراضي`
-                      : `Reset to ${OFFICIAL_2026_CORE.totalRequests.toLocaleString()} Default`}
-                  </span>
+                  <span>{ui.accountResetJsonBtn}</span>
                 </button>
               )}
             </div>
@@ -736,11 +725,7 @@ export const AccountCopilotPage: React.FC<AccountCopilotPageProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#06130E] transition-colors cursor-pointer"
               >
                 <Database className="w-3.5 h-3.5" />
-                <span>
-                  {isAr
-                    ? 'تطبيق ومزامنة إحصاءات Power BI'
-                    : 'Apply & Sync Stats JSON'}
-                </span>
+                <span>{ui.accountApplyJsonBtn}</span>
               </button>
             </div>
           </div>

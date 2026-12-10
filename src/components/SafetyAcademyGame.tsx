@@ -2282,7 +2282,7 @@ export const SafetyAcademyGame: React.FC<SafetyAcademyGameProps> = ({
                   </button>
                 </div>
 
-                <div className="hidden sm:flex flex-col text-[10px] text-slate-300 leading-relaxed pr-1">
+                <div className="hidden sm:flex flex-col text-[10px] text-slate-300 leading-relaxed pe-1">
                   <span className="font-semibold text-white">
                     WASD / Arrows
                   </span>
@@ -2356,7 +2356,7 @@ export const SafetyAcademyGame: React.FC<SafetyAcademyGameProps> = ({
                               key={id}
                               type="button"
                               onClick={() => selectLevel(id)}
-                              className={`w-full text-left p-2.5 rounded-md border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                              className={`w-full text-start p-2.5 rounded-md border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                                 isCurrent
                                   ? 'bg-blue-950/90 border-blue-500 text-white'
                                   : 'bg-slate-800/80 hover:bg-slate-800 border-slate-700 text-slate-100'
@@ -2435,7 +2435,7 @@ export const SafetyAcademyGame: React.FC<SafetyAcademyGameProps> = ({
                       key={ch.id}
                       type="button"
                       onClick={() => handleChoiceSelect(ch)}
-                      className="w-full text-left p-3.5 rounded-lg bg-slate-800/95 hover:bg-slate-700 border border-slate-600 hover:border-sky-400 text-xs sm:text-sm font-medium text-slate-100 transition-colors cursor-pointer"
+                      className="w-full text-start p-3.5 rounded-lg bg-slate-800/95 hover:bg-slate-700 border border-slate-600 hover:border-sky-400 text-xs sm:text-sm font-medium text-slate-100 transition-colors cursor-pointer"
                     >
                       {isAr ? ch.labelAr : ch.labelEn}
                     </button>
@@ -2560,7 +2560,7 @@ export const SafetyAcademyGame: React.FC<SafetyAcademyGameProps> = ({
                 key={lvl.id}
                 type="button"
                 onClick={() => selectLevel(lvl.id)}
-                className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                className={`p-2.5 rounded-md border text-start transition-colors cursor-pointer ${
                   active
                     ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-[#0F172A] dark:text-white'
                     : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-600'

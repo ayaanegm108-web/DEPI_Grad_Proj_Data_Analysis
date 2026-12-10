@@ -28,6 +28,24 @@ function getGeminiClient() {
   });
 }
 
+function getDecisionsClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY is not configured. Please check Settings > Secrets in AI Studio.'
+    );
+  }
+  return new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
 function getMapsApiKey(): string {
   return (
     process.env.VITE_GOOGLE_MAPS_API_KEY ||
@@ -1587,6 +1605,478 @@ Rules:
   };
 
   app.post('/api/gemini/normalize-report', handleNormalizeReportRequest);
+
+  // "Sort, score & decide" AI Triage powered by Gemini Decisions API (gemini-decision-1)
+  interface TriageReportInput {
+    id: string;
+    title: string;
+    description?: string;
+    borough?: string;
+    address?: string;
+    category?: string;
+    confirmations?: number;
+    currentSeverity?: string;
+    currentAgency?: string;
+    createdAt?: string;
+  }
+
+  const PRIORITY_ID_TO_LABEL: Record<string, 'Critical' | 'High' | 'Medium' | 'Low'> = {
+    critical: 'Critical',
+    high: 'High',
+    medium: 'Medium',
+    low: 'Low',
+  };
+
+  const SECTOR_ID_TO_LABEL: Record<
+    string,
+    'Roads & Traffic' | 'Housing & Buildings' | 'Public Health & Environment' | 'Water & Sewer'
+  > = {
+    roads_traffic: 'Roads & Traffic',
+    housing_buildings: 'Housing & Buildings',
+    public_health_env: 'Public Health & Environment',
+    water_sewer: 'Water & Sewer',
+  };
+
+  const AGENCY_TO_UNIT: Record<string, string> = {
+    FDNY: 'FDNY — Fire & Emergency HazMat Unit',
+    ConEd: 'ConEd — Emergency Utility Grid Crew',
+    NYPD: 'NYPD — Precinct Traffic & Safety Unit',
+    HPD: 'HPD — Emergency Housing Inspection Unit',
+    DOT: 'DOT — Street & Signal Repair Crew',
+    DSNY: 'DSNY — Sanitation Field Dispatch',
+    DEP: 'DEP — Water & Sewer Emergency Response',
+  };
+
+  const LANGUAGE_NAMES_FOR_TRIAGE: Record<string, string> = {
+    en: 'English',
+    ar: 'Arabic',
+    es: 'Spanish',
+    ru: 'Russian',
+    zh: 'Simplified Chinese',
+    fr: 'French',
+    it: 'Italian',
+    ko: 'Korean',
+    bn: 'Bengali',
+    ht: 'Haitian Creole',
+  };
+
+  const PRIORITY_RUBRIC_CRITERIA = [
+    'Level 0 — Routine low-urgency request with minor cosmetic or informational impact.',
+    'Level 1 — Standard localized 311 complaint suitable for normal scheduled queue.',
+    'Level 2 — Elevated neighborhood disruption affecting traffic flow, sanitation, or recurring quality of life.',
+    'Level 3 — Urgent hazard, essential heat/water/utility disruption, or multi-household risk needing same-day dispatch.',
+    'Level 4 — Immediate life-safety emergency (fire, active gas leak, downed live wire, energized flooded manhole, major collapse) requiring immediate emergency escalation.',
+  ];
+
+  async function evaluateSingleReportDecision(
+    decisionsAi: GoogleGenAI,
+    report: TriageReportInput
+  ) {
+    const cleanPayload = {
+      ticket_id: report.id,
+      title: report.title.slice(0, 300),
+      description: (report.description || '').slice(0, 1200),
+      borough: (report.borough || 'nyc').slice(0, 60),
+      address: (report.address || '').slice(0, 200),
+      reported_category: (report.category || '').slice(0, 80),
+      neighbor_confirmations:
+        typeof report.confirmations === 'number' && Number.isFinite(report.confirmations)
+          ? Math.max(1, Math.min(999, Math.round(report.confirmations)))
+          : 1,
+      initial_severity_tag: (report.currentSeverity || '').slice(0, 40),
+    };
+
+    const decisionRes = await withTimeout(
+      decisionsAi.decisions.create({
+        model: 'gemini-decision-1',
+        input: [
+          {
+            type: 'text',
+            text: `NYC 311 Incident Report JSON:\n${JSON.stringify(cleanPayload)}`,
+          },
+        ],
+        questions: {
+          priority_level: {
+            type: 'choice',
+            instructions:
+              'Classify the operational dispatch priority level for this NYC 311 incident report.',
+            criteria: {
+              critical:
+                'Immediate life-safety emergency: active fire/smoke, gas leak, sparking or downed live electrical wire, flooded energized manhole, major water main break, or dangerous collapse.',
+              high:
+                'Urgent municipal hazard: heat or hot-water outage, broken traffic signal, major street hazard, severe sanitation/rodent hazard, or multi-neighbor escalated risk needing rapid same-day dispatch.',
+              medium:
+                'Standard 311 service request: localized pothole, illegal parking, blocked driveway, noise complaint, or missed sanitation pickup.',
+              low:
+                'Minor cosmetic, informational, or low-urgency maintenance issue with no safety or essential service impact.',
+            },
+          },
+          priority_rubric: {
+            type: 'score',
+            instructions:
+              'Rate the overall dispatch urgency of this NYC 311 incident from routine to immediate life-safety emergency.',
+            criteria: PRIORITY_RUBRIC_CRITERIA,
+          },
+          service_sector: {
+            type: 'choice',
+            instructions:
+              'Assign this NYC 311 incident to one of the four City Pulse operational service sectors.',
+            criteria: {
+              roads_traffic:
+                'Roads & Traffic: potholes, street conditions, illegal parking, blocked driveways, traffic signals, streetlights, roadway obstructions, snow/ice.',
+              housing_buildings:
+                'Housing & Buildings: heat or hot water outages, boiler/plumbing failures, building gas leaks, residential fire/smoke, mold or structural hazards.',
+              public_health_env:
+                'Public Health & Environment: residential or street noise, missed trash pickup, illegal dumping, unsanitary conditions, rodents, park hazards, air/odor.',
+              water_sewer:
+                'Water & Sewer: flooded manholes, water main breaks, clogged catch basins, sewer backups, hydrant leaks, electrical utility vault flooding.',
+            },
+          },
+          dispatch_agency: {
+            type: 'choice',
+            instructions:
+              'Select the primary NYC municipal agency or utility unit that should be dispatched first for this incident.',
+            criteria: {
+              FDNY: 'Fire, smoke, active gas leak odor, HazMat, or immediate life-safety rescue.',
+              ConEd:
+                'Downed or sparking electrical wire, power outage, manhole smoke/arcing, or utility gas line shutoff.',
+              NYPD:
+                'Noise complaints, illegal parking, blocked driveways, or traffic/public safety enforcement.',
+              HPD: 'Heat or hot water outages, residential plumbing/boiler failures, or housing maintenance violations.',
+              DOT: 'Street potholes, roadway collapse, broken traffic signals, streetlights, or sidewalk/bridge repair.',
+              DSNY: 'Missed garbage collection, illegal dumping, overflowing litter baskets, or street sanitation.',
+              DEP: 'Water main breaks, flooded manholes, clogged catch basins, sewer backups, or hydrant/water issues.',
+            },
+          },
+          life_safety_risk: {
+            type: 'noul',
+            instructions:
+              'Does this NYC 311 report indicate an immediate threat to life safety (fire, gas leak, live wire, explosion, collapse, or severe injury risk)?',
+            criteria: {
+              true_description: 'Active or imminent physical danger to residents or passersby.',
+              false_description: 'Nuisance, property, or routine maintenance issue without immediate life threat.',
+            },
+          },
+          infrastructure_outage: {
+            type: 'noul',
+            instructions:
+              'Does this NYC 311 report involve an active outage or failure of essential city infrastructure (heat, hot water, power, water main, sewer, or traffic signal)?',
+            criteria: {
+              true_description: 'Active loss of essential utility, municipal infrastructure, or arterial roadway safety.',
+              false_description: 'No essential utility or critical infrastructure outage.',
+            },
+          },
+          community_impact: {
+            type: 'noul',
+            instructions:
+              'Does this incident affect multiple households, a busy public street/corridor, or show multiple neighbor confirmations?',
+            criteria: {
+              true_description: 'Affects a building, block, intersection, public park, or multiple reporters.',
+              false_description: 'Isolated to a single minor spot with minimal broader impact.',
+            },
+          },
+        },
+      }),
+      20000
+    );
+
+    if (!decisionRes.answers) {
+      const reason =
+        decisionRes.prompt_feedback?.block_reason ||
+        'Decision model returned no answers for this report.';
+      throw new Error(`Decisions API blocked or empty response: ${reason}`);
+    }
+
+    const pAns = decisionRes.answers.priority_level;
+    const rubricAns = decisionRes.answers.priority_rubric;
+    const sectorAns = decisionRes.answers.service_sector;
+    const agencyAns = decisionRes.answers.dispatch_agency;
+    const safetyAns = decisionRes.answers.life_safety_risk;
+    const outageAns = decisionRes.answers.infrastructure_outage;
+    const impactAns = decisionRes.answers.community_impact;
+
+    if (
+      pAns?.type !== 'choice' ||
+      rubricAns?.type !== 'score' ||
+      sectorAns?.type !== 'choice' ||
+      agencyAns?.type !== 'choice'
+    ) {
+      throw new Error('Decisions API returned an unexpected answer structure.');
+    }
+
+    const priorityLevel = PRIORITY_ID_TO_LABEL[pAns.choice] ?? 'Medium';
+    const serviceSector = SECTOR_ID_TO_LABEL[sectorAns.choice] ?? 'Roads & Traffic';
+    const recommendedAgency = AGENCY_TO_UNIT[agencyAns.choice] ? agencyAns.choice : 'NYPD';
+    const recommendedUnit = AGENCY_TO_UNIT[recommendedAgency] ?? recommendedAgency;
+
+    const normalizedRubric = Math.max(
+      0,
+      Math.min(1, rubricAns.score / (PRIORITY_RUBRIC_CRITERIA.length - 1))
+    );
+    const priorityScore = Math.round(normalizedRubric * 100);
+
+    const combinedConfidence =
+      pAns.confidence * 0.45 + agencyAns.confidence * 0.3 + sectorAns.confidence * 0.25;
+    const confidenceScore = Math.max(1, Math.min(99, Math.round(combinedConfidence * 100)));
+
+    const lifeSafetyRisk =
+      safetyAns?.type === 'noul' ? Math.round(safetyAns.noul * 100) : 0;
+    const infrastructureOutage =
+      outageAns?.type === 'noul' ? Math.round(outageAns.noul * 100) : 0;
+    const communityImpact =
+      impactAns?.type === 'noul' ? Math.round(impactAns.noul * 100) : 0;
+
+    return {
+      ticketId: report.id,
+      title: report.title,
+      priorityLevel,
+      priorityScore,
+      serviceSector,
+      confidenceScore,
+      recommendedAgency,
+      recommendedUnit,
+      signals: {
+        lifeSafetyRisk,
+        infrastructureOutage,
+        communityImpact,
+      },
+      priorityConfidencePct: Math.round(pAns.confidence * 100),
+      agencyConfidencePct: Math.round(agencyAns.confidence * 100),
+    };
+  }
+
+  function buildCalibratedFallbackRationale(
+    item: {
+      priorityLevel: string;
+      serviceSector: string;
+      recommendedAgency: string;
+      signals: {
+        lifeSafetyRisk: number;
+        infrastructureOutage: number;
+        communityImpact: number;
+      };
+    },
+    language: string
+  ): string {
+    const isAr = language === 'ar';
+    const riskBits: string[] = [];
+    if (item.signals.lifeSafetyRisk >= 60) {
+      riskBits.push(
+        isAr
+          ? `خطر سلامة (${item.signals.lifeSafetyRisk}%)`
+          : `life-safety risk (${item.signals.lifeSafetyRisk}%)`
+      );
+    }
+    if (item.signals.infrastructureOutage >= 60) {
+      riskBits.push(
+        isAr
+          ? `انقطاع بنية تحتية (${item.signals.infrastructureOutage}%)`
+          : `infrastructure outage (${item.signals.infrastructureOutage}%)`
+      );
+    }
+    if (item.signals.communityImpact >= 60) {
+      riskBits.push(
+        isAr
+          ? `تأثير مجتمعي واسع (${item.signals.communityImpact}%)`
+          : `multi-resident impact (${item.signals.communityImpact}%)`
+      );
+    }
+    const driverText =
+      riskBits.length > 0
+        ? riskBits.join(isAr ? ' و' : ' & ')
+        : isAr
+        ? `تصنيف قطاع ${item.serviceSector}`
+        : `${item.serviceSector} service classification`;
+
+    return isAr
+      ? `تم التصنيف كأولوية ${item.priorityLevel} وتوجيهه إلى ${item.recommendedAgency} بناءً على ${driverText}.`
+      : `Assigned ${item.priorityLevel} priority and routed to ${item.recommendedAgency} due to ${driverText}.`;
+  }
+
+  const handleTriageDecisionRequest = async (
+    req: express.Request,
+    res: express.Response
+  ) => {
+    try {
+      const rawReports = Array.isArray(req.body?.reports) ? req.body.reports : [];
+      const language =
+        typeof req.body?.language === 'string' && req.body.language.trim()
+          ? req.body.language.trim().toLowerCase().slice(0, 12)
+          : 'en';
+
+      if (rawReports.length === 0) {
+        res.status(400).json({
+          error: 'At least one NYC 311 report is required for AI triage scoring.',
+        });
+        return;
+      }
+
+      if (rawReports.length > 25) {
+        res.status(400).json({
+          error: 'Maximum 25 reports per AI triage batch request.',
+        });
+        return;
+      }
+
+      const reports: TriageReportInput[] = [];
+      for (const raw of rawReports) {
+        if (!raw || typeof raw !== 'object') continue;
+        const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 64) : '';
+        const title =
+          typeof raw.title === 'string' ? raw.title.trim().slice(0, 300) : '';
+        if (!id || !title) continue;
+        reports.push({
+          id,
+          title,
+          description:
+            typeof raw.description === 'string'
+              ? raw.description.trim().slice(0, 1200)
+              : '',
+          borough:
+            typeof raw.borough === 'string' ? raw.borough.trim().slice(0, 60) : '',
+          address:
+            typeof raw.address === 'string' ? raw.address.trim().slice(0, 200) : '',
+          category:
+            typeof raw.category === 'string' ? raw.category.trim().slice(0, 80) : '',
+          confirmations:
+            typeof raw.confirmations === 'number' ? raw.confirmations : 1,
+          currentSeverity:
+            typeof raw.currentSeverity === 'string'
+              ? raw.currentSeverity.trim().slice(0, 40)
+              : '',
+          currentAgency:
+            typeof raw.currentAgency === 'string'
+              ? raw.currentAgency.trim().slice(0, 60)
+              : '',
+          createdAt:
+            typeof raw.createdAt === 'string' ? raw.createdAt.trim().slice(0, 60) : '',
+        });
+      }
+
+      if (reports.length === 0) {
+        res.status(400).json({
+          error: 'Each report must include a valid id and title.',
+        });
+        return;
+      }
+
+      const decisionsAi = getDecisionsClient();
+
+      // Run Decisions API calls with bounded concurrency (4 at a time)
+      const evaluated: Array<
+        Awaited<ReturnType<typeof evaluateSingleReportDecision>>
+      > = new Array(reports.length);
+      let cursor = 0;
+      const concurrency = Math.min(4, reports.length);
+
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (cursor < reports.length) {
+            const idx = cursor;
+            cursor += 1;
+            evaluated[idx] = await evaluateSingleReportDecision(
+              decisionsAi,
+              reports[idx]
+            );
+          }
+        })
+      );
+
+      // Generate concise 1-line localized rationales grounded in the exact gemini-decision-1 outputs
+      const rationaleMap: Record<string, string> = {};
+      try {
+        const ai = getGeminiClient();
+        const targetLangName = LANGUAGE_NAMES_FOR_TRIAGE[language] || 'English';
+        const summaryPayload = evaluated.map((ev) => ({
+          ticketId: ev.ticketId,
+          title: ev.title,
+          priorityLevel: ev.priorityLevel,
+          priorityScore: ev.priorityScore,
+          serviceSector: ev.serviceSector,
+          recommendedAgency: ev.recommendedAgency,
+          lifeSafetyRiskPct: ev.signals.lifeSafetyRisk,
+          outageRiskPct: ev.signals.infrastructureOutage,
+          communityImpactPct: ev.signals.communityImpact,
+        }));
+
+        const rationaleRes = await withTimeout(
+          ai.models.generateContent({
+            model: 'gemini-3.1-flash-lite',
+            contents: `Write a crisp 1-line municipal dispatcher rationale (max 140 characters, single sentence, no markdown) in ${targetLangName} for each triaged NYC 311 ticket explaining WHY the assigned priorityLevel and recommendedAgency fit the incident. Keep agency codes (FDNY, ConEd, NYPD, HPD, DOT, DSNY, DEP) intact.\n\nData:\n${JSON.stringify(summaryPayload)}`,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  rationales: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        ticketId: { type: Type.STRING },
+                        rationale: { type: Type.STRING },
+                      },
+                      required: ['ticketId', 'rationale'],
+                    },
+                  },
+                },
+                required: ['rationales'],
+              },
+            },
+          }),
+          15000
+        );
+
+        const rawText = rationaleRes.text?.trim();
+        if (rawText) {
+          const parsedRat = JSON.parse(
+            rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim()
+          ) as { rationales?: Array<{ ticketId?: string; rationale?: string }> };
+          for (const row of parsedRat.rationales ?? []) {
+            if (row.ticketId && typeof row.rationale === 'string' && row.rationale.trim()) {
+              rationaleMap[row.ticketId] = row.rationale.trim().slice(0, 220);
+            }
+          }
+        }
+      } catch (ratErr) {
+        console.warn('[triage-decision] Optional rationale phrasing skipped, using calibrated signal summary:', ratErr instanceof Error ? ratErr.message : ratErr);
+      }
+
+      const evaluatedAt = new Date().toISOString();
+      const decisions = evaluated.map((ev) => ({
+        ticketId: ev.ticketId,
+        priorityLevel: ev.priorityLevel,
+        priorityScore: ev.priorityScore,
+        serviceSector: ev.serviceSector,
+        confidenceScore: ev.confidenceScore,
+        recommendedAgency: ev.recommendedAgency,
+        recommendedUnit: ev.recommendedUnit,
+        rationale:
+          rationaleMap[ev.ticketId] ||
+          buildCalibratedFallbackRationale(ev, language),
+        signals: ev.signals,
+        model: 'gemini-decision-1',
+        evaluatedAt,
+      }));
+
+      res.json({
+        decisions,
+        model: 'gemini-decision-1',
+      });
+    } catch (err: unknown) {
+      const parsed = parseGeminiError(err);
+      if (parsed.isQuotaOrToolLimit || parsed.isTransient) {
+        console.warn(
+          `[triage-decision] Returning HTTP ${parsed.status}: ${parsed.message}`
+        );
+      } else {
+        console.error('Gemini Decisions API triage error:', err);
+      }
+      res.status(parsed.status).json({ error: parsed.message });
+    }
+  };
+
+  app.post('/api/gemini/triage-decision', handleTriageDecisionRequest);
 
   // Guarantee /api/* never falls through to SPA index.html with HTTP 200
   app.all('/api/*', (req, res) => {

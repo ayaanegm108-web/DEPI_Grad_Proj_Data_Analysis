@@ -21,7 +21,7 @@ import {
   buildCitizenLiveMetrics,
   CITIZEN_2026_CORE,
 } from '../data/citizen2026Baseline';
-import { TRANSLATIONS, localizeSeverity, localizeStatus } from '../i18n';
+import { getUiStrings, TRANSLATIONS, localizeSeverity, localizeStatus } from '../i18n';
 import { CityPulseLogo } from '../components/CityPulseLogo';
 import { ProximitySafetyRadarBanner } from '../components/ProximitySafetyRadarBanner';
 
@@ -177,6 +177,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onNavigate,
 }) => {
   const t = TRANSLATIONS[language];
+  const ui = getUiStrings(language);
   const isAr = language === 'ar';
   const { metrics, tickets, boroughs, setFocusedHazardTicketId } = useCityData();
   const [lightboxImage, setLightboxImage] = useState<{
@@ -293,9 +294,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   {citizenMetrics.avgWaitTimeHrs.toFixed(2)} {t.kpiHoursUnit}
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  {isAr
-                    ? `متوسط الإغلاق · الوسيط ${citizenMetrics.medianResolutionHrs.toFixed(2)} ساعة`
-                    : `Avg. time to close · Median ${citizenMetrics.medianResolutionHrs.toFixed(2)} hrs`}
+                  {`${ui.homeCitizenMedianLabel} ${citizenMetrics.medianResolutionHrs.toFixed(2)} ${ui.hoursUnit}`}
                 </p>
               </div>
 
@@ -309,13 +308,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                     {citizenMetrics.openBacklogPct.toFixed(1)}%
                   </span>
                   <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400">
-                    ({activeOpenCount} {isAr ? 'مباشر' : 'live'})
+                    ({activeOpenCount} {ui.live})
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  {isAr
-                    ? `${citizenMetrics.openRequests.toLocaleString()} بلاغ مفتوح ضمن نطاق 2026`
-                    : `${citizenMetrics.openRequests.toLocaleString()} open backlog tickets in 2026 scope`}
+                  {`${citizenMetrics.openRequests.toLocaleString()} ${ui.homeCitizenOpenScopeLabel}`}
                 </p>
               </div>
             </div>
@@ -374,18 +371,14 @@ export const HomePage: React.FC<HomePageProps> = ({
                             })
                           }
                           className="relative w-14 h-14 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 group cursor-pointer"
-                          title={
-                            isAr
-                              ? 'عرض صورة الدليل المرفقة'
-                              : 'View attached photo evidence'
-                          }
+                          title={ui.viewAttachedPhoto}
                         >
                           <img
                             src={ticket.evidencePreviewUrl}
                             alt={ticket.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                           />
-                          <span className="absolute bottom-0.5 right-0.5 p-0.5 rounded bg-slate-950/70 text-white">
+                          <span className="absolute bottom-0.5 end-0.5 p-0.5 rounded bg-slate-950/70 text-white">
                             <ImageIcon className="w-2.5 h-2.5" />
                           </span>
                         </button>
@@ -427,7 +420,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         {localizeStatus(ticket.status, language)}
                       </span>
                       <span className="text-[11px] font-mono-tabular text-slate-400">
-                        {ticket.confirmations} {isAr ? 'تأكيد' : 'confirmations'}
+                        {ticket.confirmations} {ui.confirmations}
                       </span>
                     </div>
                   </article>
@@ -442,11 +435,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="max-w-[1200px] mx-auto px-4 sm:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
             <div className="flex items-center gap-2.5">
               <CityPulseLogo className="h-6 w-auto shrink-0" showGlow={false} />
-              <span>
-                {isAr
-                  ? `نبض المدينة للاستخبارات البلدية · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} سجل موثق (${CITIZEN_2026_CORE.shortTotalLabel}) · نسخة أحياء نيويورك الخمسة`
-                  : `City Pulse Municipal Intelligence · ${CITIZEN_2026_CORE.totalRequests.toLocaleString()} Verified Records (${CITIZEN_2026_CORE.shortTotalLabel}) · Five-Borough Edition`}
-              </span>
+              <span>{ui.homeFooterCitizen}</span>
             </div>
             <div className="flex flex-wrap items-center gap-6">
               <button
@@ -540,24 +529,18 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
 
             <p className="text-xs font-mono-tabular font-semibold tracking-wider uppercase text-[#10B981]">
-              {isAr
-                ? `${metrics.totalRequests.toLocaleString()} سجل موثق — أكثر من 900 ألف بلاغ`
-                : `${metrics.totalRequests.toLocaleString()} VERIFIED RECORDS · NYC 311`}
+              {ui.homeHeroRecordsTag}
             </p>
 
             <h1
               style={{ textWrap: 'balance' }}
               className="mt-4 text-4xl sm:text-6xl font-bold tracking-tight text-white leading-[1.07]"
             >
-              {isAr
-                ? 'الذكاء الحضري الفوري لنيويورك 311 وبوابة سلامة المواطنين.'
-                : 'Real-Time NYC 311 Urban Intelligence & Citizen Safety.'}
+              {ui.homeHeroTitle}
             </h1>
 
             <p className="mt-5 text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
-              {isAr
-                ? 'منصة موحدة تربط بلاغات المواطنين الميدانية، ومحاكاة الموارد البلدية، وتحليلات Power BI، وأكاديمية السلامة ثلاثية الأبعاد عبر الأحياء الخمسة.'
-                : 'One institutional portal uniting geolocated 311 reporting, five-borough SLA simulation, embedded Power BI intelligence, and our interactive 12-level 3D Safety Academy.'}
+              {ui.homeHeroSubtitle}
             </p>
           </div>
 
@@ -565,7 +548,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="mt-10 pt-8 border-t border-slate-800/90 grid grid-cols-2 lg:grid-cols-4 gap-6">
             <div>
               <div className="text-xs text-slate-400">
-                {isAr ? 'إجمالي بلاغات 311' : 'Total 311 Tickets'}
+                {ui.homeKpiTotalLabel}
               </div>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="text-2xl sm:text-3xl font-bold text-white font-mono-tabular">
@@ -573,53 +556,45 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </span>
                 {metrics.newlySubmittedCount > 0 && (
                   <span className="text-[11px] font-mono-tabular font-semibold text-[#10B981]">
-                    +{metrics.newlySubmittedCount} {isAr ? 'مباشر' : 'live'}
+                    +{metrics.newlySubmittedCount} {ui.live}
                   </span>
                 )}
               </div>
               <p className="mt-1 text-[11px] text-slate-400 leading-snug">
-                {isAr
-                  ? 'إجمالي بلاغات 311 المسجّلة في النطاق المحدد'
-                  : 'Total logged 311 service tickets in scope'}
+                {ui.homeKpiTotalCaption}
               </p>
             </div>
             <div>
               <div className="text-xs text-slate-400">
-                {isAr ? 'معدل الإغلاق والحل (%)' : 'Resolution Rate %'}
+                {ui.homeKpiResolutionLabel}
               </div>
               <div className="mt-1 text-2xl sm:text-3xl font-bold text-[#10B981] font-mono-tabular">
-                {metrics.resolutionRatePct.toFixed(1)}%
+                {metrics.resolutionRatePct.toFixed(2)}%
               </div>
               <p className="mt-1 text-[11px] text-slate-400 leading-snug">
-                {isAr
-                  ? 'نسبة البلاغات المغلقة من إجمالي بلاغات 311'
-                  : 'Share of closed tickets out of total 311 tickets'}
+                {ui.homeKpiResolutionCaption}
               </p>
             </div>
             <div>
               <div className="text-xs text-slate-400">
-                {isAr ? 'متوسط زمن الإغلاق (ساعات)' : 'Avg. Resolution Time (Hrs)'}
+                {ui.homeKpiAvgTimeLabel}
               </div>
               <div className="mt-1 text-2xl sm:text-3xl font-bold text-[#38BDF8] font-mono-tabular">
-                {metrics.avgWaitTimeHrs.toFixed(2)} {isAr ? 'ساعة' : 'hrs'}
+                {metrics.avgWaitTimeHrs.toFixed(2)} {ui.hoursUnit}
               </div>
               <p className="mt-1 text-[11px] text-slate-400 leading-snug">
-                {isAr
-                  ? 'متوسط الوقت من فتح البلاغ حتى إغلاقه (بالساعات)'
-                  : 'Average time from creation to closure (hrs)'}
+                {ui.homeKpiAvgTimeCaption}
               </p>
             </div>
             <div>
               <div className="text-xs text-slate-400">
-                {isAr ? 'أكاديمية السلامة 3D' : '3D Safety Training'}
+                {ui.homeKpiAcademyLabel}
               </div>
               <div className="mt-1 text-2xl sm:text-3xl font-bold text-white font-mono-tabular">
-                12 {isAr ? 'مستوى' : 'Levels'}
+                {ui.homeKpiAcademyLevels}
               </div>
               <p className="mt-1 text-[11px] text-slate-400 leading-snug">
-                {isAr
-                  ? 'تدريبات تفاعلية ثلاثية الأبعاد للسلامة المدنية'
-                  : 'Interactive 3D civic hazard drills'}
+                {ui.homeKpiAcademyCaption}
               </p>
             </div>
           </div>
@@ -631,24 +606,21 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-8">
           <div>
             <p className="text-xs font-mono-tabular uppercase tracking-wider text-[#38BDF8]">
-              {isAr ? 'اختر بوابتك التشغيلية' : 'Role-Based Portal Entry'}
+              {ui.homeRoleEyebrow}
             </p>
             <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              {isAr
-                ? 'اختر دورك للدخول المباشر'
-                : 'Select Your Role to Begin'}
+              {ui.homeRoleTitle}
             </h2>
           </div>
           <p className="text-xs text-slate-400">
-            {isAr
-              ? 'يمكنك تبديل الدور في أي وقت من الشريط العلوي'
-              : 'Switch roles anytime from the top navigation bar'}
+            {ui.homeRoleHint}
           </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {ROLE_CARDS.map((card) => {
             const Icon = card.icon;
+            const roleCardCopy = ui.homeRoleCards[card.id];
             const isCurrent = activeRole === card.id;
             const isSky = card.accentHex === '#38BDF8';
             const hoverGlowClass = isSky
@@ -691,7 +663,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <div className="relative z-10">
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-xs font-mono-tabular font-semibold text-slate-400 group-hover:text-slate-300 transition-colors duration-300">
-                      {isAr ? card.labelAr : card.label}
+                      {roleCardCopy.tag}
                     </span>
                     {isCurrent && (
                       <span
@@ -699,7 +671,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         style={{ color: card.accentHex }}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{isAr ? 'النشط الآن' : 'Active'}</span>
+                        <span>{ui.active}</span>
                       </span>
                     )}
                   </div>
@@ -718,16 +690,16 @@ export const HomePage: React.FC<HomePageProps> = ({
                       />
                     </div>
                     <h3 className="text-xl font-bold text-white leading-snug">
-                      {isAr ? card.titleAr : card.title}
+                      {roleCardCopy.title}
                     </h3>
                   </div>
 
                   <p className="mt-4 text-sm text-slate-300 leading-relaxed">
-                    {isAr ? card.descriptionAr : card.description}
+                    {roleCardCopy.description}
                   </p>
 
                   <ul className="mt-6 pt-5 border-t border-slate-800/90 space-y-2.5 text-xs text-slate-300">
-                    {(isAr ? card.highlightsAr : card.highlights).map((item) => (
+                    {roleCardCopy.highlights.map((item) => (
                       <li key={item} className="flex items-center gap-2.5">
                         <span
                           className="w-1.5 h-1.5 rounded-full shrink-0"
@@ -744,7 +716,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     className="text-xs font-semibold tracking-wide"
                     style={{ color: card.accentHex }}
                   >
-                    {isAr ? card.ctaAr : card.cta}
+                    {roleCardCopy.cta}
                   </span>
                   <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-white group-hover:translate-x-1 rtl:rotate-180 rtl:group-hover:-translate-x-1 transition-all duration-300" />
                 </div>
@@ -760,24 +732,18 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
             <div className="lg:col-span-8 p-7 sm:p-10 space-y-5">
               <div className="text-xs font-mono-tabular font-semibold uppercase tracking-wider text-[#38BDF8]">
-                {isAr
-                  ? 'أكاديمية السلامة الميدانية · محاكاة ثلاثية الأبعاد مدمجة'
-                  : 'NATIVE 3D SIMULATION · CITIZEN SAFETY ACADEMY'}
+                {ui.homeAcademyEyebrow}
               </div>
 
               <h2
                 style={{ textWrap: 'balance' }}
                 className="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight"
               >
-                {isAr
-                  ? 'أكاديمية السلامة ثلاثية الأبعاد — 12 مستوى عبر 4 أحياء'
-                  : '12-Level Safety Academy Across 4 NYC Boroughs'}
+                {ui.homeAcademyTitle}
               </h2>
 
               <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-                {isAr
-                  ? 'خض 12 مهمة تفاعلية واقعية في شوارع مانهاتن وبرونكس وبروكلين وكوينز لتعلم البروتوكول الصحيح للتعامل مع شكاوى 311 والطوارئ الحضرية مع طقس ديناميكي ورادار حي.'
-                  : 'Step into sunlit and storm-swept NYC neighborhoods across Manhattan, The Bronx, Brooklyn, and Queens. Complete 12 hands-on 311 field missions with dynamic rain weather, tactical radar, and 12 civic safety badges.'}
+                {ui.homeAcademyDesc}
               </p>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
@@ -806,14 +772,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <Gamepad2 className="w-5 h-5 text-[#10B981]" />
                 </div>
                 <div className="text-sm font-semibold text-white">
-                  {isAr
-                    ? 'العب مباشرة داخل بوابة المواطن والأكاديمية'
-                    : 'Playable Natively in Citizen Academy'}
+                  {ui.homeAcademySideTitle}
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  {isAr
-                    ? 'يدعم وضع ملء الشاشة، والتحكم بلوحة المفاتيح أو اللمس، وواجهة ثنائية اللغة (العربية والإنجليزية) دون مغادرة المنصة.'
-                    : 'Includes fullscreen mode, keyboard & touch controls, dynamic weather, and bilingual EN/AR guidance directly inside City Pulse.'}
+                  {ui.homeAcademySideDesc}
                 </p>
               </div>
 
@@ -823,12 +785,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                 className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-sm font-semibold text-[#06130E] transition-colors cursor-pointer"
               >
                 <Gamepad2 className="w-4 h-4" />
-                <span>
-                  {isAr
-                    ? 'ابدأ أكاديمية السلامة (12 مستوى)'
-                    : 'Launch 12-Level Safety Academy'}
-                </span>
-                <ArrowRight className="w-4 h-4" />
+                <span>{ui.homeAcademyCta}</span>
+                <ArrowRight className="w-4 h-4 rtl:rotate-180" />
               </button>
             </div>
           </div>
@@ -855,7 +813,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               onClick={() => onNavigate('citizen', 'academy')}
               className="hover:text-white transition-colors cursor-pointer"
             >
-              {isAr ? 'أكاديمية السلامة' : '12-Level Academy'}
+              {ui.homeFooterAcademy}
             </button>
             <button
               type="button"

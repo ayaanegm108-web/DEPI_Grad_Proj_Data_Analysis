@@ -69,9 +69,23 @@ h1, h2, h3, h4, .font-display {
   font-family: var(--cp-font-display);
 }
 
+[dir="rtl"] body,
+[dir="rtl"] {
+  font-family: "IBM Plex Sans Arabic", var(--cp-font-body);
+}
+
+[dir="rtl"] h1,
+[dir="rtl"] h2,
+[dir="rtl"] h3,
+[dir="rtl"] h4,
+[dir="rtl"] .font-display {
+  font-family: "IBM Plex Sans Arabic", var(--cp-font-display);
+}
+
 .font-mono-tabular {
   font-family: var(--cp-font-mono);
   font-variant-numeric: tabular-nums;
+  unicode-bidi: isolate;
 }
 
 .tabular-nums {
