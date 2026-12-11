@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { APIProvider } from '@vis.gl/react-google-maps';
-import { AlertTriangle, X } from 'lucide-react';
 import {
   AppRole,
   PageId,
@@ -11,7 +9,7 @@ import {
 import { INITIAL_BADGES } from './data/nycData';
 import { CityDataProvider, useCityData } from './context/CityDataContext';
 import { FirebaseProvider, useFirebase } from './context/FirebaseContext';
-import { getUiStrings, isRtlLanguage } from './i18n';
+import { isRtlLanguage } from './i18n';
 import { TopNav } from './components/TopNav';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { SettingsDrawer } from './components/SettingsDrawer';
@@ -53,9 +51,6 @@ const STORAGE_KEYS = {
   profile: 'citypulse_profile_v1',
   sidebarCollapsed: 'citypulse_sidebar_collapsed_v1',
 };
-
-// Rotate the Maps script URL twice a day so browsers don't reuse a stale cached API script.
-const GOOGLE_MAPS_INVALIDATE_INTERVAL = 12 * 60 * 60 * 1000;
 
 const DEFAULT_THEME: ThemeSettings = {
   darkMode: true,
@@ -114,19 +109,6 @@ function AppContent() {
   const [profilePageTab, setProfilePageTab] = useState<ProfilePageTab>('details');
   const [dispatchInboxOpen, setDispatchInboxOpen] = useState<boolean>(false);
 
-  const [mapsApiKey, setMapsApiKey] = useState<string>(
-    import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
-  );
-  const [mapsApiTimestamp] = useState(
-    () =>
-      Math.floor(Date.now() / GOOGLE_MAPS_INVALIDATE_INTERVAL) *
-      GOOGLE_MAPS_INVALIDATE_INTERVAL
-  );
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
-  const [mapsOffline, setMapsOffline] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? Boolean(window.__citypulseMapsOffline) : false
-  );
-
   const [theme, setTheme] = useState<ThemeSettings>(() =>
     loadStored(STORAGE_KEYS.theme, DEFAULT_THEME)
   );
@@ -137,40 +119,6 @@ function AppContent() {
     ...DEFAULT_PROFILE,
     ...loadStored<Partial<UserProfile>>(STORAGE_KEYS.profile, DEFAULT_PROFILE),
   }));
-
-  // Resolve Google Maps API key from server endpoint if not baked into Vite env
-  useEffect(() => {
-    if (mapsApiKey) return;
-    let cancelled = false;
-    fetch('/api/config/maps')
-      .then((res) => res.json())
-      .then((data: { apiKey?: string }) => {
-        if (!cancelled && data.apiKey) {
-          setMapsApiKey(data.apiKey);
-        }
-      })
-      .catch(() => {
-        // Keep graceful fallback UI if config endpoint unavailable
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [mapsApiKey]);
-
-  // Tier 1 + Tier 2 Google Maps Quota & Offline Fallback listeners
-  useEffect(() => {
-    const onQuotaExceeded = () => {
-      setQuotaExceeded(true);
-      setMapsOffline(true);
-    };
-    const onMapsOffline = () => setMapsOffline(true);
-    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    window.addEventListener('gmp-maps-offline', onMapsOffline);
-    return () => {
-      window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
-      window.removeEventListener('gmp-maps-offline', onMapsOffline);
-    };
-  }, []);
 
   // Sync DOM theme attributes, dark mode class, RTL dir, and reading font scale
   useEffect(() => {
@@ -361,12 +309,9 @@ function AppContent() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const hasMapsKey = Boolean(mapsApiKey);
-  const liveMapsAvailable = hasMapsKey && !mapsOffline && !quotaExceeded;
   const isRtl = isRtlLanguage(theme.language);
-  const ui = getUiStrings(theme.language);
 
-  const appShell = (
+  return (
     <div
       dir={isRtl ? 'rtl' : 'ltr'}
       className="min-h-screen w-full flex flex-col overflow-x-clip bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090D16] dark:text-[#F1F5F9] transition-colors duration-150"
@@ -396,33 +341,6 @@ function AppContent() {
         onUpdateTheme={handleUpdateTheme}
         onOpenProfile={handleOpenProfile}
       />
-
-      {quotaExceeded && (
-        <div
-          role="alert"
-          className="sticky top-0 z-50 w-full bg-amber-50 dark:bg-amber-950 border-b border-amber-300 dark:border-amber-800 px-4 py-2.5 text-xs text-amber-950 dark:text-amber-100"
-        >
-          <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span>
-                <strong className="font-semibold me-1.5">
-                  {ui.mapsKeyBannerTitle}:
-                </strong>
-                {ui.mapsKeyBannerBody}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setQuotaExceeded(false)}
-              aria-label={ui.mapsKeyDismiss}
-              className="p-1 rounded hover:bg-amber-200/60 dark:hover:bg-amber-900 cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
 
       <TopNav
         activePage={activePage}
@@ -481,7 +399,7 @@ function AppContent() {
           <CityExplorerPage
             language={theme.language}
             darkMode={theme.darkMode}
-            hasMapsKey={liveMapsAvailable}
+            hasMapsKey={true}
             activeRole={activeRole}
             onChangeRole={handleChangeRole}
             tickets={tickets}
@@ -493,7 +411,7 @@ function AppContent() {
           <CitizenPortalPage
             language={theme.language}
             darkMode={theme.darkMode}
-            hasMapsKey={liveMapsAvailable}
+            hasMapsKey={true}
             activeRole={activeRole}
             activeTab={citizenTab}
             onTabChange={setCitizenTab}
@@ -529,7 +447,7 @@ function AppContent() {
           <CityExplorerPage
             language={theme.language}
             darkMode={theme.darkMode}
-            hasMapsKey={liveMapsAvailable}
+            hasMapsKey={true}
             activeRole={activeRole}
             onChangeRole={handleChangeRole}
             tickets={tickets}
@@ -605,23 +523,6 @@ function AppContent() {
       </ErrorBoundary>
     </div>
   );
-
-  if (hasMapsKey) {
-    return (
-      <APIProvider
-        apiKey={mapsApiKey}
-        language={theme.language}
-        region="US"
-        libraries={['places', 'marker']}
-        // @ts-expect-error The Maps loader passes unknown query params through to the script URL.
-        timestamp={mapsApiTimestamp}
-      >
-        {appShell}
-      </APIProvider>
-    );
-  }
-
-  return appShell;
 }
 
 export default function App() {

@@ -1,13 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Map as GoogleMap,
-  ColorScheme,
-  useMap,
-  useMapsLibrary,
-  useApiLoadingStatus,
-  APILoadingStatus,
-} from '@vis.gl/react-google-maps';
-import type { MapMouseEvent } from '@vis.gl/react-google-maps';
+import L from 'leaflet';
 import {
   Crosshair,
   Loader2,
@@ -20,15 +12,15 @@ import {
 } from 'lucide-react';
 import { BoroughId, CivicTicket, Language } from '../types';
 import { CATEGORY_META, NYC_ADDRESS_PRESETS } from '../data/nycData';
-import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
-import { NycFallbackVectorMap } from './NycFallbackVectorMap';
 import {
-  isMapContainerReady,
-  isMapsGloballyOffline,
-  MapRuntimeErrorBoundary,
-  SafeAdvancedMarker,
-  SafeMapCircle,
-} from './SafeGoogleMapMarkers';
+  createDraggablePinIcon,
+  createIncidentPinIcon,
+  createTileLayer,
+  inferBoroughFromTextOrCoords,
+  OsmAddressSuggestion,
+  reverseGeocodeOsm,
+  searchNycAddressOsm,
+} from '../utils/leafletMapUtils';
 
 export type GpsLocationMode =
   | 'preset'
@@ -40,7 +32,7 @@ export type GpsLocationMode =
 interface IncidentPinMapProps {
   language: Language;
   darkMode: boolean;
-  hasMapsKey: boolean;
+  hasMapsKey?: boolean;
   lat: number;
   lng: number;
   address: string;
@@ -56,75 +48,22 @@ interface IncidentPinMapProps {
   }) => void;
 }
 
-const PIN_MAP_ID = 'DEMO_MAP_ID';
-
-const PinMapSync: React.FC<{ lat: number; lng: number; zoomTrigger: number }> = ({
-  lat,
-  lng,
-  zoomTrigger,
-}) => {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!isMapContainerReady(map) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-      return;
-    }
-    try {
-      map.panTo({ lat, lng });
-    } catch {
-      // Ignore transient camera sync error while map initializes
-    }
-  }, [map, lat, lng]);
-
-  useEffect(() => {
-    if (!isMapContainerReady(map) || zoomTrigger === 0) return;
-    try {
-      map.setZoom(16);
-    } catch {
-      // Ignore transient zoom sync error
-    }
-  }, [map, zoomTrigger]);
-
-  return null;
-};
-
 function isInsideNYC(lat: number, lng: number): boolean {
   return lat >= 40.4774 && lat <= 40.9176 && lng >= -74.2591 && lng <= -73.7004;
 }
 
-function inferBoroughFromComponents(
-  components?: Array<{ longText?: string | null; long_name?: string }>,
-  fallbackText = ''
-): BoroughId | undefined {
-  const joined = [
-    fallbackText,
-    ...(components ?? []).map((c) => c.longText ?? c.long_name ?? ''),
-  ]
-    .join(' ')
-    .toLowerCase();
-
-  if (joined.includes('brooklyn') || joined.includes('kings county')) {
-    return 'brooklyn';
-  }
-  if (joined.includes('queens')) return 'queens';
-  if (joined.includes('bronx')) return 'bronx';
-  if (joined.includes('staten island') || joined.includes('richmond county')) {
-    return 'staten_island';
-  }
-  if (
-    joined.includes('manhattan') ||
-    joined.includes('new york county') ||
-    joined.includes('new york, ny')
-  ) {
-    return 'manhattan';
-  }
-  return undefined;
+function escapePopupHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
   language,
   darkMode,
-  hasMapsKey,
   lat,
   lng,
   address,
@@ -134,105 +73,54 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
   onLocationResolved,
 }) => {
   const isAr = language === 'ar';
-  const apiStatus = useApiLoadingStatus();
-  const placesLib = useMapsLibrary('places');
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const [containerReady, setContainerReady] = useState(false);
-  const [mapsFallbackActive, setMapsFallbackActive] = useState<boolean>(() =>
-    isMapsGloballyOffline()
-  );
-  const [mapRetryCount, setMapRetryCount] = useState(0);
+  const mapInstanceRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const pinMarkerRef = useRef<L.Marker | null>(null);
+  const radarCircleRef = useRef<L.Circle | null>(null);
+  const existingLayerRef = useRef<L.LayerGroup | null>(null);
 
   const [searchText, setSearchText] = useState(address);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<OsmAddressSuggestion[]>([]);
+  const [searchingAddress, setSearchingAddress] = useState(false);
   const [resolvingPin, setResolvingPin] = useState(false);
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [zoomTrigger, setZoomTrigger] = useState(0);
   const [simIndex, setSimIndex] = useState(0);
 
-  // Confirm map container DOM Element is mounted before initializing Google Maps / markers
-  useEffect(() => {
-    const el = mapContainerRef.current;
-    if (el instanceof HTMLElement && el.isConnected) {
-      setContainerReady(true);
-    }
-    return () => setContainerReady(false);
-  }, []);
-
-  // Listen for global Maps offline / quota / auth failure events
-  useEffect(() => {
-    const handleMapsOffline = () => setMapsFallbackActive(true);
-    window.addEventListener('gmp-maps-offline', handleMapsOffline);
-    window.addEventListener('gmp-quota-exceeded', handleMapsOffline);
-    return () => {
-      window.removeEventListener('gmp-maps-offline', handleMapsOffline);
-      window.removeEventListener('gmp-quota-exceeded', handleMapsOffline);
-    };
-  }, []);
-
-  // Sync external address changes (e.g. from quick intersection preset)
+  // Sync external address changes (e.g. from quick sector or intersection preset)
   useEffect(() => {
     setSearchText(address);
   }, [address]);
 
-  const canUsePlaces =
-    hasMapsKey &&
-    !mapsFallbackActive &&
-    !isMapsGloballyOffline() &&
-    apiStatus === APILoadingStatus.LOADED;
+  // Zero-API-key NYC street address autocomplete (curated presets + OpenStreetMap Nominatim)
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const trimmed = searchText.trim();
+    if (trimmed.length < 2) {
+      setSuggestions([]);
+      setSearchingAddress(false);
+      return;
+    }
 
-  const { suggestions, isLoading, error: autocompleteError, resetSession } =
-    useAutocompleteSuggestions(searchText, canUsePlaces && dropdownOpen);
-
-  const handleSelectSuggestion = useCallback(
-    async (suggestion: google.maps.places.AutocompleteSuggestion) => {
-      if (!placesLib || !suggestion.placePrediction) return;
-      try {
-        const place = suggestion.placePrediction.toPlace();
-        await place.fetchFields({
-          fields: ['displayName', 'formattedAddress', 'location', 'addressComponents'],
-        });
-        const loc = place.location;
-        const formatted =
-          place.formattedAddress ||
-          suggestion.placePrediction.text.text ||
-          searchText;
-        const detectedBorough = inferBoroughFromComponents(
-          place.addressComponents,
-          formatted
-        );
-
-        setSearchText(formatted);
-        setDropdownOpen(false);
-        setGpsError(null);
-        resetSession();
-
-        if (loc) {
-          setZoomTrigger((z) => z + 1);
-          onLocationResolved({
-            lat: Number(loc.lat().toFixed(6)),
-            lng: Number(loc.lng().toFixed(6)),
-            address: formatted,
-            borough: detectedBorough,
-            gpsMode: 'map_pin',
-          });
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (
-          msg.includes('OVER_QUERY_LIMIT') ||
-          msg.includes('RESOURCE_EXHAUSTED') ||
-          msg.includes('429')
-        ) {
-          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-        }
-        setDropdownOpen(false);
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSearchingAddress(true);
+      const results = await searchNycAddressOsm(trimmed, language, controller.signal);
+      if (!controller.signal.aborted) {
+        setSuggestions(results);
+        setSearchingAddress(false);
       }
-    },
-    [placesLib, searchText, resetSession, onLocationResolved]
-  );
+    }, 260);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [searchText, dropdownOpen, language]);
 
   const reverseGeocodeCoordinates = useCallback(
     async (
@@ -243,50 +131,54 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
     ) => {
       const roundedLat = Number(nextLat.toFixed(6));
       const roundedLng = Number(nextLng.toFixed(6));
+      const inferredBorough =
+        fallbackBorough ?? inferBoroughFromTextOrCoords('', roundedLat, roundedLng);
+
       onLocationResolved({
         lat: roundedLat,
         lng: roundedLng,
-        borough: fallbackBorough,
+        borough: inferredBorough,
         gpsMode: nextMode,
       });
 
       setResolvingPin(true);
       try {
-        // Server-side Google Geocoding API proxy (avoids CORS & legacy JS Geocoder errors)
-        const res = await fetch('/api/maps/reverse-geocode', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            lat: roundedLat,
-            lng: roundedLng,
-            language,
-          }),
-        });
-        const data = (await res.json()) as {
-          formattedAddress?: string;
-          borough?: BoroughId | null;
-          quotaExceeded?: boolean;
-        };
-        if (res.status === 429 || data.quotaExceeded) {
-          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-        } else if (res.ok && data.formattedAddress) {
-          setSearchText(data.formattedAddress);
+        const resolved = await reverseGeocodeOsm(roundedLat, roundedLng, language);
+        if (resolved?.formattedAddress) {
+          setSearchText(resolved.formattedAddress);
           onLocationResolved({
             lat: roundedLat,
             lng: roundedLng,
-            address: data.formattedAddress,
-            borough: data.borough ?? fallbackBorough,
+            address: resolved.formattedAddress,
+            borough: resolved.borough,
             gpsMode: nextMode,
           });
-          return;
         }
-      } catch {
-        // Keep exact resolved coordinates even if reverse geocode proxy is unavailable
       } finally {
         setResolvingPin(false);
       }
     },
     [language, onLocationResolved]
+  );
+
+  const reverseGeocodeRef = useRef(reverseGeocodeCoordinates);
+  reverseGeocodeRef.current = reverseGeocodeCoordinates;
+
+  const handleSelectSuggestion = useCallback(
+    (item: OsmAddressSuggestion) => {
+      setSearchText(item.label);
+      setDropdownOpen(false);
+      setGpsError(null);
+      setZoomTrigger((z) => z + 1);
+      onLocationResolved({
+        lat: item.lat,
+        lng: item.lng,
+        address: item.label,
+        borough: item.borough,
+        gpsMode: 'map_pin',
+      });
+    },
+    [onLocationResolved]
   );
 
   const handleUseLiveGps = useCallback(() => {
@@ -353,67 +245,173 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
     });
   }, [simIndex, onLocationResolved]);
 
-  const handleMapClick = useCallback(
-    (ev: MapMouseEvent) => {
-      const clicked = ev.detail.latLng;
-      if (!clicked) return;
-      setGpsError(null);
-      void reverseGeocodeCoordinates(clicked.lat, clicked.lng, 'map_pin');
-    },
-    [reverseGeocodeCoordinates]
-  );
+  // Initialize Leaflet interactive NYC street map once container mounts
+  useEffect(() => {
+    const container = mapContainerRef.current;
+    if (!(container instanceof HTMLElement)) return;
 
-  const handleMarkerRuntimeError = useCallback(() => {
-    setMapsFallbackActive(true);
-  }, []);
+    const map = L.map(container, {
+      center: [lat, lng],
+      zoom: 15,
+      zoomControl: true,
+      scrollWheelZoom: true,
+    });
 
-  const handleRetryLiveMap = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      window.__citypulseMapsOffline = false;
-    }
-    setMapsFallbackActive(false);
-    setMapRetryCount((c) => c + 1);
-  }, []);
+    const tiles = createTileLayer(darkMode);
+    tiles.addTo(map);
+    tileLayerRef.current = tiles;
 
-  // Only mount GoogleMap + marker.js when Maps API is strictly LOADED, container HTMLElement is mounted, and NOT in Offline Fallback
-  const mapReady =
-    hasMapsKey &&
-    !mapsFallbackActive &&
-    !isMapsGloballyOffline() &&
-    containerReady &&
-    apiStatus === APILoadingStatus.LOADED &&
-    typeof window !== 'undefined' &&
-    Boolean(window.google?.maps);
+    // 200-meter proximity radar circle
+    const circle = L.circle([lat, lng], {
+      radius: 200,
+      color: hasDuplicateWithin200m ? '#D97706' : '#10B981',
+      opacity: 0.9,
+      weight: 2,
+      fillColor: hasDuplicateWithin200m ? '#F59E0B' : '#10B981',
+      fillOpacity: 0.18,
+      interactive: false,
+    }).addTo(map);
+    radarCircleRef.current = circle;
 
-  const vectorFallbackElement = (
-    <NycFallbackVectorMap
-      mode="picker"
-      language={language}
-      darkMode={darkMode}
-      tickets={existingTickets}
-      pinLat={lat}
-      pinLng={lng}
-      hasDuplicateWithin200m={hasDuplicateWithin200m}
-      onPickLocation={(pickedLat, pickedLng, detectedBorough) => {
+    // Layer group for existing active 311 tickets
+    const existingGroup = L.layerGroup().addTo(map);
+    existingLayerRef.current = existingGroup;
+
+    // Draggable proposed incident pin
+    const draggableMarker = L.marker([lat, lng], {
+      draggable: true,
+      icon: createDraggablePinIcon(hasDuplicateWithin200m),
+      zIndexOffset: 1000,
+      title: 'Proposed 311 Incident Location (Drag to adjust)',
+    }).addTo(map);
+
+    draggableMarker.on('dragend', () => {
+      const next = draggableMarker.getLatLng();
+      if (Number.isFinite(next.lat) && Number.isFinite(next.lng)) {
         setGpsError(null);
-        void reverseGeocodeCoordinates(
-          pickedLat,
-          pickedLng,
-          'map_pin',
-          detectedBorough
-        );
-      }}
-      onRetryLiveMap={
-        hasMapsKey && apiStatus === APILoadingStatus.LOADED
-          ? handleRetryLiveMap
-          : undefined
+        void reverseGeocodeRef.current(next.lat, next.lng, 'map_pin');
       }
-    />
-  );
+    });
+    pinMarkerRef.current = draggableMarker;
+
+    // Click anywhere on the street map to move pin and resolve street address
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      const clicked = e.latlng;
+      if (Number.isFinite(clicked.lat) && Number.isFinite(clicked.lng)) {
+        setGpsError(null);
+        void reverseGeocodeRef.current(clicked.lat, clicked.lng, 'map_pin');
+      }
+    });
+
+    mapInstanceRef.current = map;
+
+    // Keep tiles sized cleanly when layout or tabs resize
+    const resizeObserver = new ResizeObserver(() => {
+      try {
+        map.invalidateSize({ animate: false });
+      } catch {
+        // ignore during teardown
+      }
+    });
+    resizeObserver.observe(container);
+
+    const rafId = window.requestAnimationFrame(() => {
+      try {
+        map.invalidateSize({ animate: false });
+      } catch {
+        // ignore
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      map.remove();
+      mapInstanceRef.current = null;
+      tileLayerRef.current = null;
+      pinMarkerRef.current = null;
+      radarCircleRef.current = null;
+      existingLayerRef.current = null;
+    };
+  }, []);
+
+  // Sync dark-mode CSS filter class cleanly on theme toggle without reloading OSM tiles
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    map.getContainer().classList.toggle('cp-osm-dark', darkMode);
+  }, [darkMode]);
+
+  // Sync pin position, 200m radar circle, and map camera on lat/lng or duplicate state change
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const marker = pinMarkerRef.current;
+    const circle = radarCircleRef.current;
+    if (!map || !marker || !circle || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return;
+    }
+
+    marker.setLatLng([lat, lng]);
+    marker.setIcon(createDraggablePinIcon(hasDuplicateWithin200m));
+
+    circle.setLatLng([lat, lng]);
+    circle.setStyle({
+      color: hasDuplicateWithin200m ? '#D97706' : '#10B981',
+      fillColor: hasDuplicateWithin200m ? '#F59E0B' : '#10B981',
+    });
+
+    map.panTo([lat, lng], { animate: true, duration: 0.4 });
+  }, [lat, lng, hasDuplicateWithin200m]);
+
+  // Zoom in cleanly when live GPS / preset / search result triggers
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || zoomTrigger === 0 || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return;
+    }
+    map.setView([lat, lng], 16, { animate: true });
+  }, [zoomTrigger, lat, lng]);
+
+  // Render clickable existing 311 tickets around the neighborhood
+  useEffect(() => {
+    const group = existingLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+
+    for (const ticket of existingTickets) {
+      if (!Number.isFinite(ticket.lat) || !Number.isFinite(ticket.lng)) continue;
+      const meta = CATEGORY_META[ticket.category];
+      const marker = L.marker([ticket.lat, ticket.lng], {
+        icon: createIncidentPinIcon({
+          color: meta.color,
+          borderColor: meta.borderColor,
+          glyph: meta.glyph,
+          compact: true,
+        }),
+        zIndexOffset: 200,
+        title: `${ticket.id}: ${ticket.title}`,
+      });
+
+      marker.bindPopup(
+        `<div style="min-width:190px;max-width:240px;font-size:12px;line-height:1.4;">
+          <div style="font-size:10px;font-weight:700;color:#10B981;text-transform:uppercase;">${escapePopupHtml(
+            ticket.id
+          )} · ${escapePopupHtml(ticket.agency)}</div>
+          <div style="font-weight:700;margin-top:2px;">${escapePopupHtml(
+            ticket.title
+          )}</div>
+          <div style="font-size:11px;opacity:0.8;margin-top:2px;">${escapePopupHtml(
+            ticket.address
+          )}</div>
+        </div>`
+      );
+      marker.addTo(group);
+    }
+  }, [existingTickets]);
 
   return (
     <div className="space-y-3">
-      {/* Street Address Search + Prominent One-Tap Live GPS Button */}
+      {/* Street Address Search + Prominent One-Tap Live GPS & NYC Street Simulator Buttons */}
       <div className="relative space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -421,6 +419,9 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
               ? 'عنوان الشارع أو التقاطع (يتحدث تلقائياً عبر GPS أو النقر على الخريطة)'
               : 'Street Address / Intersection (Auto-filled via Live GPS, Search, or Map Pin)'}
           </label>
+          <span className="text-[11px] font-mono-tabular text-slate-500 dark:text-[#38BDF8]">
+            {lat.toFixed(5)}, {lng.toFixed(5)}
+          </span>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -430,6 +431,7 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
               type="text"
               value={searchText}
               onFocus={() => setDropdownOpen(true)}
+              onBlur={() => window.setTimeout(() => setDropdownOpen(false), 180)}
               onChange={(e) => {
                 setSearchText(e.target.value);
                 setDropdownOpen(true);
@@ -443,7 +445,7 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
               required
               className="w-full ps-9 pe-9 py-2.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D16] text-[#0F172A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#10B981]"
             />
-            {(isLoading || resolvingPin) && (
+            {(searchingAddress || resolvingPin) && (
               <Loader2 className="w-3.5 h-3.5 text-[#10B981] animate-spin absolute end-3" />
             )}
           </div>
@@ -452,7 +454,7 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
             type="button"
             onClick={handleUseLiveGps}
             disabled={locatingGps}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md bg-[#10B981] hover:bg-[#059669] disabled:opacity-60 text-xs font-semibold text-[#06130E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-md bg-[#10B981] hover:bg-[#059669] disabled:opacity-60 text-xs font-semibold text-[#06130E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {locatingGps ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -465,39 +467,40 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
                   ? 'جارٍ تحديد موقعك...'
                   : 'Locking Live GPS...'
                 : isAr
-                ? 'تحديد موقعي الحالي تلقائياً'
+                ? 'تحديد موقعي الحالي'
                 : 'Use My Live GPS Location'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSimulateNycGps}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0F172A] hover:border-[#38BDF8] text-xs font-semibold text-[#0F172A] dark:text-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <MapPin className="w-3.5 h-3.5 text-[#38BDF8]" />
+            <span>
+              {isAr ? 'محاكاة GPS نيويورك' : 'Simulate NYC Street GPS'}
             </span>
           </button>
         </div>
 
         {dropdownOpen && suggestions.length > 0 && (
           <ul className="absolute z-30 mt-1 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0F1624] shadow-lg max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-            {suggestions.map((s, idx) => {
-              const label = s.placePrediction?.text.text ?? '';
-              if (!label) return null;
-              return (
-                <li key={`${label}-${idx}`}>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      void handleSelectSuggestion(s);
-                    }}
-                    className="w-full text-start px-3 py-2 text-xs text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    {label}
-                  </button>
-                </li>
-              );
-            })}
+            {suggestions.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSelectSuggestion(item);
+                  }}
+                  className="w-full text-start px-3 py-2 text-xs text-[#0F172A] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {item.label}
+                </button>
+              </li>
+            ))}
           </ul>
-        )}
-
-        {autocompleteError && (
-          <p className="text-[11px] text-amber-700 dark:text-amber-400">
-            {autocompleteError}
-          </p>
         )}
 
         {/* Outside-NYC Live GPS Status Banner with 1-Click NYC Street GPS Simulator */}
@@ -579,7 +582,7 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
         )}
       </div>
 
-      {/* Interactive Pin-Drop Map with Live 200-Meter Duplicate Radius Circle */}
+      {/* Interactive Leaflet + OpenStreetMap Pin-Drop Map with Live 200m Proximity Circle */}
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
           <span className="inline-flex items-center gap-1.5">
@@ -607,84 +610,8 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
           </span>
         </div>
 
-        <div
-          ref={mapContainerRef}
-          className="w-full h-[280px] rounded-md overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950"
-        >
-          {mapReady ? (
-            <MapRuntimeErrorBoundary
-              fallback={vectorFallbackElement}
-              onError={handleMarkerRuntimeError}
-              resetKey={mapRetryCount}
-            >
-              <GoogleMap
-                mapId={PIN_MAP_ID}
-                defaultCenter={{ lat, lng }}
-                defaultZoom={15}
-                gestureHandling="greedy"
-                colorScheme={darkMode ? ColorScheme.DARK : ColorScheme.LIGHT}
-                internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-                style={{ width: '100%', height: '100%' }}
-                onClick={handleMapClick}
-              >
-                <PinMapSync lat={lat} lng={lng} zoomTrigger={zoomTrigger} />
-
-                {/* Visual 200-meter geospatial duplicate detection radius */}
-                <SafeMapCircle
-                  center={{ lat, lng }}
-                  radius={200}
-                  strokeColor={hasDuplicateWithin200m ? '#D97706' : '#10B981'}
-                  strokeOpacity={0.9}
-                  strokeWeight={2}
-                  fillColor={hasDuplicateWithin200m ? '#F59E0B' : '#10B981'}
-                  fillOpacity={0.16}
-                  isOffline={mapsFallbackActive}
-                />
-
-                {/* Citizen Dropped Incident Pin (Draggable, strictly guarded) */}
-                <SafeAdvancedMarker
-                  position={{ lat, lng }}
-                  mapId={PIN_MAP_ID}
-                  draggable
-                  zIndex={1000}
-                  title="Proposed 311 Incident Location (Drag to adjust)"
-                  pinBackground={hasDuplicateWithin200m ? '#D97706' : '#10B981'}
-                  pinBorderColor="#FFFFFF"
-                  pinGlyphColor="#FFFFFF"
-                  pinScale={1.15}
-                  isOffline={mapsFallbackActive}
-                  onDragEnd={(nextLat, nextLng) => {
-                    setGpsError(null);
-                    void reverseGeocodeCoordinates(nextLat, nextLng, 'map_pin');
-                  }}
-                  onMarkerError={handleMarkerRuntimeError}
-                />
-
-                {/* Existing Active 311 Tickets for visual comparison */}
-                {existingTickets.map((t) => {
-                  const meta = CATEGORY_META[t.category];
-                  return (
-                    <SafeAdvancedMarker
-                      key={t.id}
-                      position={{ lat: t.lat, lng: t.lng }}
-                      mapId={PIN_MAP_ID}
-                      title={`${t.id}: ${t.title}`}
-                      zIndex={200}
-                      pinBackground={meta.color}
-                      pinBorderColor={meta.borderColor}
-                      pinGlyphColor="#FFFFFF"
-                      pinGlyphText={meta.glyph}
-                      pinScale={0.85}
-                      isOffline={mapsFallbackActive}
-                      onMarkerError={handleMarkerRuntimeError}
-                    />
-                  );
-                })}
-              </GoogleMap>
-            </MapRuntimeErrorBoundary>
-          ) : (
-            vectorFallbackElement
-          )}
+        <div className="relative w-full h-[300px] rounded-md overflow-hidden border border-slate-300 dark:border-slate-700 bg-[#071527]">
+          <div ref={mapContainerRef} className="w-full h-full" />
         </div>
       </div>
     </div>
