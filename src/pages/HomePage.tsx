@@ -7,23 +7,15 @@ import {
   CheckCircle2,
   Gamepad2,
   MapPin,
-  Clock,
-  CheckCircle,
-  Activity,
   X,
   Image as ImageIcon,
   Construction,
   Home as HomeIcon,
   Leaf,
   Droplets,
-  Gauge,
 } from 'lucide-react';
 import { AppRole, BoroughId, Language, PageId, ThemeSettings } from '../types';
 import { useCityData } from '../context/CityDataContext';
-import {
-  buildCitizenLiveMetrics,
-  CITIZEN_2026_CORE,
-} from '../data/citizen2026Baseline';
 import { getUiStrings, TRANSLATIONS, localizeSeverity, localizeStatus } from '../i18n';
 import { getCitizenHomeStrings } from '../i18nCitizenHome';
 import { CityPulseLogo } from '../components/CityPulseLogo';
@@ -257,7 +249,6 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   // Focused, GovTech Citizen Home view strictly for Citizen / NYC Resident role
   if (activeRole === 'citizen') {
-    const citizenMetrics = buildCitizenLiveMetrics(metrics);
     const filteredReports = (
       selectedBoroughFilter === 'all'
         ? tickets
@@ -312,9 +303,9 @@ export const HomePage: React.FC<HomePageProps> = ({
     ];
 
     return (
-      <div className="bg-[#F8FAFC] dark:bg-[#061324] text-[#0F172A] dark:text-slate-100 min-h-[calc(100vh-105px)] transition-colors duration-150">
-        {/* 1. Iconic Dark Navy & Emerald GovTech Hero anchored by the Statue of Liberty + Teal Pulse Waves */}
-        <section className="relative overflow-hidden bg-[#061324] text-white border-b border-teal-500/15">
+      <div className="bg-[#F8FAFC] dark:bg-[#061324] text-[#0F172A] dark:text-slate-100 min-h-[calc(100dvh-57px)] transition-colors duration-150">
+        {/* 1. Full-Viewport Dark Navy & Emerald GovTech Hero anchored seamlessly to the bottom edge */}
+        <section className="relative min-h-[calc(100dvh-57px)] flex items-center overflow-hidden bg-[#061324] text-white">
           {/* Subtle Architectural Coordinate Grid Backdrop */}
           <div
             aria-hidden="true"
@@ -324,28 +315,29 @@ export const HomePage: React.FC<HomePageProps> = ({
                 'linear-gradient(to right, rgba(23, 107, 107, 0.24) 1px, transparent 1px), linear-gradient(to bottom, rgba(23, 107, 107, 0.24) 1px, transparent 1px)',
               backgroundSize: '56px 56px',
               maskImage:
-                'radial-gradient(ellipse 75% 85% at 78% 45%, black 20%, transparent 82%)',
+                'radial-gradient(ellipse 80% 90% at 76% 48%, black 22%, transparent 84%)',
               WebkitMaskImage:
-                'radial-gradient(ellipse 75% 85% at 78% 45%, black 20%, transparent 82%)',
+                'radial-gradient(ellipse 80% 90% at 76% 48%, black 22%, transparent 84%)',
             }}
           />
 
-          {/* Seamless Right-Side Statue of Liberty & NYC Harbor Pulse Artwork */}
+          {/* Seamless Full-Height Statue of Liberty, New York Harbor, Skyline & Glowing Teal Pulse Waves */}
           {!heroImgFailed && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 end-0 w-full lg:w-[62%] overflow-hidden"
+              className="pointer-events-none absolute inset-y-0 end-0 w-full lg:w-[68%] xl:w-[66%] overflow-hidden"
             >
               <img
                 src={LIBERTY_HARBOR_IMAGE}
                 alt=""
                 referrerPolicy="no-referrer"
                 onError={() => setHeroImgFailed(true)}
-                className="w-full h-full object-cover object-[center_26%] lg:object-[62%_24%] opacity-40 sm:opacity-55 lg:opacity-90 select-none"
+                className="w-full h-full object-cover object-[42%_34%] lg:object-[32%_35%] opacity-45 sm:opacity-60 lg:opacity-95 select-none"
               />
               {/* Directional Navy Blend Scrim for Crisp Headline Legibility (LTR & RTL safe) */}
-              <div className="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-[#061324] via-[#061324]/82 lg:via-[#061324]/55 to-[#061324]/15" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#061324] via-transparent to-[#061324]/45" />
+              <div className="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-[#061324] via-[#061324]/82 sm:via-[#061324]/70 lg:via-[#061324]/38 to-transparent" />
+              {/* Gentle Edge Depth Vignette — keeps harbor water & teal waves crisp to the bottom edge */}
+              <div className="absolute inset-0 bg-gradient-to-b from-[#061324]/40 via-transparent to-[#061324]/18" />
             </div>
           )}
 
@@ -355,11 +347,11 @@ export const HomePage: React.FC<HomePageProps> = ({
             className="pointer-events-none absolute inset-0"
             style={{
               background:
-                'radial-gradient(50% 60% at 18% 35%, rgba(15, 171, 125, 0.12) 0%, rgba(6, 19, 36, 0) 70%)',
+                'radial-gradient(50% 60% at 18% 42%, rgba(15, 171, 125, 0.12) 0%, rgba(6, 19, 36, 0) 70%)',
             }}
           />
 
-          <div className="relative z-10 max-w-[1280px] mx-auto px-4 sm:px-8 py-14 sm:py-20 lg:py-24">
+          <div className="relative z-10 w-full max-w-[1280px] mx-auto px-4 sm:px-8 py-12 sm:py-16 lg:py-20">
             <div className="max-w-2xl space-y-5">
               {/* Clean Unboxed Active Role Metadata Eyebrow */}
               <div className="flex flex-wrap items-center gap-2 text-xs font-mono-tabular font-semibold tracking-wide text-[#0FAB7D]">
@@ -410,72 +402,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </section>
 
-        {/* Main Content Container */}
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-8 sm:py-10 space-y-10">
-          {/* 2. Verified 2026 Citizen Key Metrics Strip (Full-Width 4-Column Row) */}
-          <section
-            aria-label="2026 NYC 311 Key Metrics"
-            className="grid grid-cols-2 lg:grid-cols-4 gap-4"
-          >
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0A192E] shadow-xs dark:shadow-none">
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <Activity className="w-4 h-4 text-[#38BDF8] shrink-0" />
-                <span>{cs.metricRecordsLabel}</span>
-              </div>
-              <div className="mt-2.5 flex items-baseline gap-2">
-                <span className="text-2xl sm:text-3xl font-bold font-mono-tabular text-[#0F172A] dark:text-white">
-                  {citizenMetrics.totalRequests.toLocaleString()}
-                </span>
-                <span className="text-xs font-mono-tabular font-semibold text-[#059669] dark:text-[#0FAB7D]">
-                  {CITIZEN_2026_CORE.shortTotalLabel}
-                </span>
-              </div>
-              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 leading-snug">
-                {cs.metricRecordsSub}
-              </p>
-            </div>
-
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0A192E] shadow-xs dark:shadow-none">
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <CheckCircle className="w-4 h-4 text-[#0FAB7D] shrink-0" />
-                <span>{cs.metricClosureLabel}</span>
-              </div>
-              <div className="mt-2.5 text-2xl sm:text-3xl font-bold font-mono-tabular text-[#059669] dark:text-[#10B981]">
-                {citizenMetrics.resolutionRatePct.toFixed(2)}%
-              </div>
-              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 leading-snug">
-                {cs.metricClosureSub}
-              </p>
-            </div>
-
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0A192E] shadow-xs dark:shadow-none">
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <Gauge className="w-4 h-4 text-teal-500 dark:text-teal-400 shrink-0" />
-                <span>{cs.metricSlaLabel}</span>
-              </div>
-              <div className="mt-2.5 text-2xl sm:text-3xl font-bold font-mono-tabular text-[#0F172A] dark:text-white">
-                {citizenMetrics.slaCompliancePct.toFixed(1)}%
-              </div>
-              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 leading-snug">
-                {cs.metricSlaSub}
-              </p>
-            </div>
-
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0A192E] shadow-xs dark:shadow-none">
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <Clock className="w-4 h-4 text-[#38BDF8] shrink-0" />
-                <span>{cs.metricResolutionLabel}</span>
-              </div>
-              <div className="mt-2.5 text-2xl sm:text-3xl font-bold font-mono-tabular text-[#0284C7] dark:text-[#38BDF8]">
-                {citizenMetrics.avgWaitTimeHrs.toFixed(2)} {t.kpiHoursUnit}
-              </div>
-              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 leading-snug">
-                {cs.metricResolutionSub}
-              </p>
-            </div>
-          </section>
-
-          {/* 3. Citizen Complaint Sectors (Interactive Quick-Select Report Cards) */}
+        {/* Below-the-fold Citizen Workspace Content (Hidden cleanly below the full-bleed hero canvas) */}
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-12 sm:py-14 space-y-10 border-t border-slate-200 dark:border-slate-800/80">
+          {/* 2. Citizen Complaint Sectors (Interactive Quick-Select Report Cards) */}
           <section className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
               <div>
