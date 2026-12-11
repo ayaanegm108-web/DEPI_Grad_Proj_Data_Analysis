@@ -1,5 +1,4 @@
 export default async function handler(req: any, res: any) {
-  // السماح بـ CORS للطلبات
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -38,8 +37,8 @@ export default async function handler(req: any, res: any) {
     } else {
       const chatHistory = Array.isArray(messages) ? messages : Array.isArray(history) ? history : [];
       for (const item of chatHistory) {
-        const msgText =
-          item?.parts?.?.text ?? item?.content ?? item?.text ?? item?.message ?? '';
+        const firstPart = Array.isArray(item?.parts) ? item.parts.at(0) : null;
+        const msgText = firstPart?.text ?? item?.content ?? item?.text ?? item?.message ?? '';
         if (msgText) {
           contents.push({
             role: item.role === 'assistant' || item.role === 'model' ? 'model' : 'user',
@@ -87,11 +86,9 @@ export default async function handler(req: any, res: any) {
       });
     }
 
-    const replyText =
-      data?.candidates?.?.content?.parts
-        ?.map((p: any) => p?.text || '')
-        .join('')
-        .trim() || '';
+    const firstCandidate = Array.isArray(data?.candidates) ? data.candidates.at(0) : null;
+    const parts = Array.isArray(firstCandidate?.content?.parts) ? firstCandidate.content.parts : [];
+    const replyText = parts.map((p: any) => p?.text || '').join('').trim();
 
     return res.status(200).json({
       text: replyText,
