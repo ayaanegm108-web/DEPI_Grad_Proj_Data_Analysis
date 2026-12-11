@@ -54,6 +54,9 @@ const STORAGE_KEYS = {
   sidebarCollapsed: 'citypulse_sidebar_collapsed_v1',
 };
 
+// Rotate the Maps script URL twice a day so browsers don't reuse a stale cached API script.
+const GOOGLE_MAPS_INVALIDATE_INTERVAL = 12 * 60 * 60 * 1000;
+
 const DEFAULT_THEME: ThemeSettings = {
   darkMode: true,
   language: 'en',
@@ -113,6 +116,11 @@ function AppContent() {
 
   const [mapsApiKey, setMapsApiKey] = useState<string>(
     import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
+  );
+  const [mapsApiTimestamp] = useState(
+    () =>
+      Math.floor(Date.now() / GOOGLE_MAPS_INVALIDATE_INTERVAL) *
+      GOOGLE_MAPS_INVALIDATE_INTERVAL
   );
   const [quotaExceeded, setQuotaExceeded] = useState(false);
 
@@ -595,6 +603,8 @@ function AppContent() {
         language={theme.language}
         region="US"
         libraries={['places', 'marker', 'geocoding']}
+        // @ts-expect-error The Maps loader passes unknown query params through to the script URL.
+        timestamp={mapsApiTimestamp}
       >
         {appShell}
       </APIProvider>
