@@ -331,10 +331,8 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
     [reverseGeocodeCoordinates]
   );
 
-  const mapReady =
-    hasMapsKey &&
-    apiStatus !== APILoadingStatus.FAILED &&
-    apiStatus !== APILoadingStatus.AUTH_FAILURE;
+  // Keep map widgets and markers unmounted until the Maps API has fully loaded.
+  const mapReady = hasMapsKey && apiStatus === APILoadingStatus.LOADED;
 
   return (
     <div className="space-y-3">
