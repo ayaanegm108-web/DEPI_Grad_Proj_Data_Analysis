@@ -44,6 +44,7 @@ import {
   OFFICIAL_2026_CORE,
 } from '../data/official2026Baseline';
 import { CityExplorerGoogleMap } from '../components/CityExplorerGoogleMap';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { downloadExecutiveBoroughPdf } from '../utils/generateBoroughReportPdf';
 import { getUiStrings, TRANSLATIONS } from '../i18n';
 import { ProximitySafetyRadarBanner } from '../components/ProximitySafetyRadarBanner';
@@ -863,16 +864,18 @@ export const CityExplorerPage: React.FC<CityExplorerPageProps> = ({
           </div>
 
           <div className="p-4">
-            <CityExplorerGoogleMap
-              language={language}
-              darkMode={darkMode}
-              hasMapsKey={hasMapsKey}
-              selectedBorough={mapBoroughFilter}
-              tickets={visibleTickets}
-              selectedTicket={selectedTicket}
-              onSelectTicket={(ticket) => setSelectedTicketId(ticket.id)}
-              onSelectBorough={(borough) => setFocusedBorough(borough)}
-            />
+            <ErrorBoundary language={language} sectionLabel="Incident Map">
+              <CityExplorerGoogleMap
+                language={language}
+                darkMode={darkMode}
+                hasMapsKey={hasMapsKey}
+                selectedBorough={mapBoroughFilter}
+                tickets={visibleTickets}
+                selectedTicket={selectedTicket}
+                onSelectTicket={(ticket) => setSelectedTicketId(ticket.id)}
+                onSelectBorough={(borough) => setFocusedBorough(borough)}
+              />
+            </ErrorBoundary>
           </div>
         </div>
 
