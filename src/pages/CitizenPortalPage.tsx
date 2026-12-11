@@ -71,6 +71,7 @@ import { useCityData } from '../context/CityDataContext';
 import { useFirebase } from '../context/FirebaseContext';
 import { CITIZEN_2026_CORE } from '../data/citizen2026Baseline';
 import GameApp from '../game/GameApp';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { GpsLocationMode, IncidentPinMap } from '../components/IncidentPinMap';
 import {
   PrimaryCivicSector,
@@ -1895,36 +1896,38 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
               </div>
             </div>
 
-            <IncidentPinMap
-              language={language}
-              darkMode={darkMode}
-              hasMapsKey={hasMapsKey}
-              lat={lat}
-              lng={lng}
-              address={address}
-              gpsMode={gpsMode}
-              hasDuplicateWithin200m={Boolean(nearbyDuplicate)}
-              existingTickets={tickets}
-              onLocationResolved={({
-                lat: nextLat,
-                lng: nextLng,
-                address: nextAddress,
-                borough: nextBorough,
-                gpsMode: nextGpsMode,
-              }) => {
-                setLat(nextLat);
-                setLng(nextLng);
-                if (nextAddress !== undefined) {
-                  setAddress(nextAddress);
-                  const detectedZip = nextAddress.match(/\b1\d{4}\b/)?.[0];
-                  if (detectedZip) setZipCode(detectedZip);
-                }
-                if (nextBorough) setBorough(nextBorough);
-                if (nextGpsMode) setGpsMode(nextGpsMode);
-                setUsedSavedHomeAddress(false);
-                setConfirmationMsg(null);
-              }}
-            />
+            <ErrorBoundary language={language} sectionLabel="Incident Pin Map">
+              <IncidentPinMap
+                language={language}
+                darkMode={darkMode}
+                hasMapsKey={hasMapsKey}
+                lat={lat}
+                lng={lng}
+                address={address}
+                gpsMode={gpsMode}
+                hasDuplicateWithin200m={Boolean(nearbyDuplicate)}
+                existingTickets={tickets}
+                onLocationResolved={({
+                  lat: nextLat,
+                  lng: nextLng,
+                  address: nextAddress,
+                  borough: nextBorough,
+                  gpsMode: nextGpsMode,
+                }) => {
+                  setLat(nextLat);
+                  setLng(nextLng);
+                  if (nextAddress !== undefined) {
+                    setAddress(nextAddress);
+                    const detectedZip = nextAddress.match(/\b1\d{4}\b/)?.[0];
+                    if (detectedZip) setZipCode(detectedZip);
+                  }
+                  if (nextBorough) setBorough(nextBorough);
+                  if (nextGpsMode) setGpsMode(nextGpsMode);
+                  setUsedSavedHomeAddress(false);
+                  setConfirmationMsg(null);
+                }}
+              />
+            </ErrorBoundary>
 
             {/* Detailed Verified Street Address, ZIP & Nearby Landmark Fields */}
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-[#0B1220] space-y-3.5">

@@ -1,9 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Map as GoogleMap,
-  AdvancedMarker,
-  Pin,
-  Circle,
   ColorScheme,
   useMap,
   useMapsLibrary,
@@ -24,6 +21,14 @@ import {
 import { BoroughId, CivicTicket, Language } from '../types';
 import { CATEGORY_META, NYC_ADDRESS_PRESETS } from '../data/nycData';
 import { useAutocompleteSuggestions } from '../hooks/useAutocompleteSuggestions';
+import { NycFallbackVectorMap } from './NycFallbackVectorMap';
+import {
+  isMapContainerReady,
+  isMapsGloballyOffline,
+  MapRuntimeErrorBoundary,
+  SafeAdvancedMarker,
+  SafeMapCircle,
+} from './SafeGoogleMapMarkers';
 
 export type GpsLocationMode =
   | 'preset'
@@ -51,20 +56,33 @@ interface IncidentPinMapProps {
   }) => void;
 }
 
+const PIN_MAP_ID = 'DEMO_MAP_ID';
+
 const PinMapSync: React.FC<{ lat: number; lng: number; zoomTrigger: number }> = ({
   lat,
   lng,
   zoomTrigger,
 }) => {
   const map = useMap();
+
   useEffect(() => {
-    if (!map) return;
-    map.panTo({ lat, lng });
+    if (!isMapContainerReady(map) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return;
+    }
+    try {
+      map.panTo({ lat, lng });
+    } catch {
+      // Ignore transient camera sync error while map initializes
+    }
   }, [map, lat, lng]);
 
   useEffect(() => {
-    if (!map || zoomTrigger === 0) return;
-    map.setZoom(16);
+    if (!isMapContainerReady(map) || zoomTrigger === 0) return;
+    try {
+      map.setZoom(16);
+    } catch {
+      // Ignore transient zoom sync error
+    }
   }, [map, zoomTrigger]);
 
   return null;
@@ -118,7 +136,13 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
   const isAr = language === 'ar';
   const apiStatus = useApiLoadingStatus();
   const placesLib = useMapsLibrary('places');
-  const geocodingLib = useMapsLibrary('geocoding');
+
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const [containerReady, setContainerReady] = useState(false);
+  const [mapsFallbackActive, setMapsFallbackActive] = useState<boolean>(() =>
+    isMapsGloballyOffline()
+  );
+  const [mapRetryCount, setMapRetryCount] = useState(0);
 
   const [searchText, setSearchText] = useState(address);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -128,13 +152,39 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
   const [zoomTrigger, setZoomTrigger] = useState(0);
   const [simIndex, setSimIndex] = useState(0);
 
+  // Confirm map container DOM Element is mounted before initializing Google Maps / markers
+  useEffect(() => {
+    const el = mapContainerRef.current;
+    if (el instanceof HTMLElement && el.isConnected) {
+      setContainerReady(true);
+    }
+    return () => setContainerReady(false);
+  }, []);
+
+  // Listen for global Maps offline / quota / auth failure events
+  useEffect(() => {
+    const handleMapsOffline = () => setMapsFallbackActive(true);
+    window.addEventListener('gmp-maps-offline', handleMapsOffline);
+    window.addEventListener('gmp-quota-exceeded', handleMapsOffline);
+    return () => {
+      window.removeEventListener('gmp-maps-offline', handleMapsOffline);
+      window.removeEventListener('gmp-quota-exceeded', handleMapsOffline);
+    };
+  }, []);
+
   // Sync external address changes (e.g. from quick intersection preset)
   useEffect(() => {
     setSearchText(address);
   }, [address]);
 
+  const canUsePlaces =
+    hasMapsKey &&
+    !mapsFallbackActive &&
+    !isMapsGloballyOffline() &&
+    apiStatus === APILoadingStatus.LOADED;
+
   const { suggestions, isLoading, error: autocompleteError, resetSession } =
-    useAutocompleteSuggestions(searchText, hasMapsKey && dropdownOpen);
+    useAutocompleteSuggestions(searchText, canUsePlaces && dropdownOpen);
 
   const handleSelectSuggestion = useCallback(
     async (suggestion: google.maps.places.AutocompleteSuggestion) => {
@@ -188,15 +238,21 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
     async (
       nextLat: number,
       nextLng: number,
-      nextMode: GpsLocationMode = 'map_pin'
+      nextMode: GpsLocationMode = 'map_pin',
+      fallbackBorough?: BoroughId
     ) => {
       const roundedLat = Number(nextLat.toFixed(6));
       const roundedLng = Number(nextLng.toFixed(6));
-      onLocationResolved({ lat: roundedLat, lng: roundedLng, gpsMode: nextMode });
+      onLocationResolved({
+        lat: roundedLat,
+        lng: roundedLng,
+        borough: fallbackBorough,
+        gpsMode: nextMode,
+      });
 
       setResolvingPin(true);
       try {
-        // 1. Primary: Server-side Google Geocoding API proxy
+        // Server-side Google Geocoding API proxy (avoids CORS & legacy JS Geocoder errors)
         const res = await fetch('/api/maps/reverse-geocode', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -219,42 +275,18 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
             lat: roundedLat,
             lng: roundedLng,
             address: data.formattedAddress,
-            borough: data.borough ?? undefined,
+            borough: data.borough ?? fallbackBorough,
             gpsMode: nextMode,
           });
           return;
         }
-
-        // 2. Secondary Fallback: Client-side Google Maps Geocoder SDK
-        if (geocodingLib) {
-          const geocoder = new geocodingLib.Geocoder();
-          const result = await geocoder.geocode({
-            location: { lat: roundedLat, lng: roundedLng },
-          });
-          const top = result.results?.[0];
-          if (top?.formatted_address) {
-            const detectedBorough = inferBoroughFromComponents(
-              top.address_components,
-              top.formatted_address
-            );
-            setSearchText(top.formatted_address);
-            onLocationResolved({
-              lat: roundedLat,
-              lng: roundedLng,
-              address: top.formatted_address,
-              borough: detectedBorough,
-              gpsMode: nextMode,
-            });
-            return;
-          }
-        }
       } catch {
-        // Keep exact resolved coordinates even if reverse geocode fails
+        // Keep exact resolved coordinates even if reverse geocode proxy is unavailable
       } finally {
         setResolvingPin(false);
       }
     },
-    [language, geocodingLib, onLocationResolved]
+    [language, onLocationResolved]
   );
 
   const handleUseLiveGps = useCallback(() => {
@@ -331,8 +363,53 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
     [reverseGeocodeCoordinates]
   );
 
-  // Keep map widgets and markers unmounted until the Maps API has fully loaded.
-  const mapReady = hasMapsKey && apiStatus === APILoadingStatus.LOADED;
+  const handleMarkerRuntimeError = useCallback(() => {
+    setMapsFallbackActive(true);
+  }, []);
+
+  const handleRetryLiveMap = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.__citypulseMapsOffline = false;
+    }
+    setMapsFallbackActive(false);
+    setMapRetryCount((c) => c + 1);
+  }, []);
+
+  // Only mount GoogleMap + marker.js when Maps API is strictly LOADED, container HTMLElement is mounted, and NOT in Offline Fallback
+  const mapReady =
+    hasMapsKey &&
+    !mapsFallbackActive &&
+    !isMapsGloballyOffline() &&
+    containerReady &&
+    apiStatus === APILoadingStatus.LOADED &&
+    typeof window !== 'undefined' &&
+    Boolean(window.google?.maps);
+
+  const vectorFallbackElement = (
+    <NycFallbackVectorMap
+      mode="picker"
+      language={language}
+      darkMode={darkMode}
+      tickets={existingTickets}
+      pinLat={lat}
+      pinLng={lng}
+      hasDuplicateWithin200m={hasDuplicateWithin200m}
+      onPickLocation={(pickedLat, pickedLng, detectedBorough) => {
+        setGpsError(null);
+        void reverseGeocodeCoordinates(
+          pickedLat,
+          pickedLng,
+          'map_pin',
+          detectedBorough
+        );
+      }}
+      onRetryLiveMap={
+        hasMapsKey && apiStatus === APILoadingStatus.LOADED
+          ? handleRetryLiveMap
+          : undefined
+      }
+    />
+  );
 
   return (
     <div className="space-y-3">
@@ -530,86 +607,83 @@ export const IncidentPinMap: React.FC<IncidentPinMapProps> = ({
           </span>
         </div>
 
-        <div className="w-full h-[280px] rounded-md overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950">
+        <div
+          ref={mapContainerRef}
+          className="w-full h-[280px] rounded-md overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950"
+        >
           {mapReady ? (
-            <GoogleMap
-              mapId="DEMO_MAP_ID"
-              defaultCenter={{ lat, lng }}
-              defaultZoom={15}
-              gestureHandling="greedy"
-              colorScheme={darkMode ? ColorScheme.DARK : ColorScheme.LIGHT}
-              internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-              style={{ width: '100%', height: '100%' }}
-              onClick={handleMapClick}
+            <MapRuntimeErrorBoundary
+              fallback={vectorFallbackElement}
+              onError={handleMarkerRuntimeError}
+              resetKey={mapRetryCount}
             >
-              <PinMapSync lat={lat} lng={lng} zoomTrigger={zoomTrigger} />
-
-              {/* Visual 200-meter geospatial duplicate detection radius */}
-              <Circle
-                center={{ lat, lng }}
-                radius={200}
-                strokeColor={hasDuplicateWithin200m ? '#D97706' : '#10B981'}
-                strokeOpacity={0.9}
-                strokeWeight={2}
-                fillColor={hasDuplicateWithin200m ? '#F59E0B' : '#10B981'}
-                fillOpacity={0.16}
-              />
-
-              {/* Citizen Dropped Incident Pin (Draggable) */}
-              <AdvancedMarker
-                position={{ lat, lng }}
-                draggable
-                zIndex={1000}
-                title="Proposed 311 Incident Location (Drag to adjust)"
-                onDragEnd={(e) => {
-                  if (e.latLng) {
-                    setGpsError(null);
-                    void reverseGeocodeCoordinates(
-                      e.latLng.lat(),
-                      e.latLng.lng(),
-                      'map_pin'
-                    );
-                  }
-                }}
+              <GoogleMap
+                mapId={PIN_MAP_ID}
+                defaultCenter={{ lat, lng }}
+                defaultZoom={15}
+                gestureHandling="greedy"
+                colorScheme={darkMode ? ColorScheme.DARK : ColorScheme.LIGHT}
+                internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+                style={{ width: '100%', height: '100%' }}
+                onClick={handleMapClick}
               >
-                <Pin
-                  background={hasDuplicateWithin200m ? '#D97706' : '#10B981'}
-                  borderColor="#FFFFFF"
-                  glyphColor="#FFFFFF"
-                  scale={1.15}
-                />
-              </AdvancedMarker>
+                <PinMapSync lat={lat} lng={lng} zoomTrigger={zoomTrigger} />
 
-              {/* Existing Active 311 Tickets for visual comparison */}
-              {existingTickets.map((t) => {
-                const meta = CATEGORY_META[t.category];
-                return (
-                  <AdvancedMarker
-                    key={t.id}
-                    position={{ lat: t.lat, lng: t.lng }}
-                    title={`${t.id}: ${t.title}`}
-                    zIndex={200}
-                  >
-                    <Pin
-                      background={meta.color}
-                      borderColor={meta.borderColor}
-                      glyphColor="#FFFFFF"
-                      glyphText={meta.glyph}
-                      scale={0.85}
+                {/* Visual 200-meter geospatial duplicate detection radius */}
+                <SafeMapCircle
+                  center={{ lat, lng }}
+                  radius={200}
+                  strokeColor={hasDuplicateWithin200m ? '#D97706' : '#10B981'}
+                  strokeOpacity={0.9}
+                  strokeWeight={2}
+                  fillColor={hasDuplicateWithin200m ? '#F59E0B' : '#10B981'}
+                  fillOpacity={0.16}
+                  isOffline={mapsFallbackActive}
+                />
+
+                {/* Citizen Dropped Incident Pin (Draggable, strictly guarded) */}
+                <SafeAdvancedMarker
+                  position={{ lat, lng }}
+                  mapId={PIN_MAP_ID}
+                  draggable
+                  zIndex={1000}
+                  title="Proposed 311 Incident Location (Drag to adjust)"
+                  pinBackground={hasDuplicateWithin200m ? '#D97706' : '#10B981'}
+                  pinBorderColor="#FFFFFF"
+                  pinGlyphColor="#FFFFFF"
+                  pinScale={1.15}
+                  isOffline={mapsFallbackActive}
+                  onDragEnd={(nextLat, nextLng) => {
+                    setGpsError(null);
+                    void reverseGeocodeCoordinates(nextLat, nextLng, 'map_pin');
+                  }}
+                  onMarkerError={handleMarkerRuntimeError}
+                />
+
+                {/* Existing Active 311 Tickets for visual comparison */}
+                {existingTickets.map((t) => {
+                  const meta = CATEGORY_META[t.category];
+                  return (
+                    <SafeAdvancedMarker
+                      key={t.id}
+                      position={{ lat: t.lat, lng: t.lng }}
+                      mapId={PIN_MAP_ID}
+                      title={`${t.id}: ${t.title}`}
+                      zIndex={200}
+                      pinBackground={meta.color}
+                      pinBorderColor={meta.borderColor}
+                      pinGlyphColor="#FFFFFF"
+                      pinGlyphText={meta.glyph}
+                      pinScale={0.85}
+                      isOffline={mapsFallbackActive}
+                      onMarkerError={handleMarkerRuntimeError}
                     />
-                  </AdvancedMarker>
-                );
-              })}
-            </GoogleMap>
+                  );
+                })}
+              </GoogleMap>
+            </MapRuntimeErrorBoundary>
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-xs text-slate-600 dark:text-slate-300 gap-2">
-              <AlertCircle className="w-5 h-5 text-amber-500" />
-              <span>
-                {isAr
-                  ? 'معاينة الخريطة غير متاحة حالياً. يمكنك استخدام زر تحديد الموقع التلقائي أو البحث بالشارع أعلاه.'
-                  : 'Google Map pin-drop preview unavailable. Use Live GPS or select a street intersection preset above.'}
-              </span>
-            </div>
+            vectorFallbackElement
           )}
         </div>
       </div>

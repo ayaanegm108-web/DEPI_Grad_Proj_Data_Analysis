@@ -123,6 +123,9 @@ function AppContent() {
       GOOGLE_MAPS_INVALIDATE_INTERVAL
   );
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [mapsOffline, setMapsOffline] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? Boolean(window.__citypulseMapsOffline) : false
+  );
 
   const [theme, setTheme] = useState<ThemeSettings>(() =>
     loadStored(STORAGE_KEYS.theme, DEFAULT_THEME)
@@ -154,12 +157,18 @@ function AppContent() {
     };
   }, [mapsApiKey]);
 
-  // Tier 1 + Tier 2 Google Maps Demo Key Quota Exceeded listener
+  // Tier 1 + Tier 2 Google Maps Quota & Offline Fallback listeners
   useEffect(() => {
-    const onQuotaExceeded = () => setQuotaExceeded(true);
+    const onQuotaExceeded = () => {
+      setQuotaExceeded(true);
+      setMapsOffline(true);
+    };
+    const onMapsOffline = () => setMapsOffline(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    window.addEventListener('gmp-maps-offline', onMapsOffline);
     return () => {
       window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+      window.removeEventListener('gmp-maps-offline', onMapsOffline);
     };
   }, []);
 
@@ -353,6 +362,7 @@ function AppContent() {
   }, []);
 
   const hasMapsKey = Boolean(mapsApiKey);
+  const liveMapsAvailable = hasMapsKey && !mapsOffline && !quotaExceeded;
   const isRtl = isRtlLanguage(theme.language);
   const ui = getUiStrings(theme.language);
 
@@ -471,7 +481,7 @@ function AppContent() {
           <CityExplorerPage
             language={theme.language}
             darkMode={theme.darkMode}
-            hasMapsKey={hasMapsKey}
+            hasMapsKey={liveMapsAvailable}
             activeRole={activeRole}
             onChangeRole={handleChangeRole}
             tickets={tickets}
@@ -483,7 +493,7 @@ function AppContent() {
           <CitizenPortalPage
             language={theme.language}
             darkMode={theme.darkMode}
-            hasMapsKey={hasMapsKey}
+            hasMapsKey={liveMapsAvailable}
             activeRole={activeRole}
             activeTab={citizenTab}
             onTabChange={setCitizenTab}
@@ -519,7 +529,7 @@ function AppContent() {
           <CityExplorerPage
             language={theme.language}
             darkMode={theme.darkMode}
-            hasMapsKey={hasMapsKey}
+            hasMapsKey={liveMapsAvailable}
             activeRole={activeRole}
             onChangeRole={handleChangeRole}
             tickets={tickets}
@@ -602,7 +612,7 @@ function AppContent() {
         apiKey={mapsApiKey}
         language={theme.language}
         region="US"
-        libraries={['places', 'marker', 'geocoding']}
+        libraries={['places', 'marker']}
         // @ts-expect-error The Maps loader passes unknown query params through to the script URL.
         timestamp={mapsApiTimestamp}
       >

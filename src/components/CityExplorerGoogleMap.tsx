@@ -1,13 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Map as GoogleMap,
-  AdvancedMarker,
-  Pin,
   InfoWindow,
   ColorScheme,
   useMap,
   useMapsLibrary,
-  useAdvancedMarkerRef,
   useApiLoadingStatus,
   APILoadingStatus,
 } from '@vis.gl/react-google-maps';
@@ -17,7 +14,6 @@ import {
   Navigation,
   Sparkles,
   Loader2,
-  AlertCircle,
   FileDown,
   X,
   ZoomIn,
@@ -31,6 +27,13 @@ import {
 import { BOROUGH_DATA, CATEGORY_META } from '../data/nycData';
 import { downloadIncidentReportPdf } from '../utils/generateIncidentPdf';
 import { ChatMarkdown } from './ChatMarkdown';
+import { NycFallbackVectorMap } from './NycFallbackVectorMap';
+import {
+  isMapContainerReady,
+  isMapsGloballyOffline,
+  MapRuntimeErrorBoundary,
+  SafeAdvancedMarker,
+} from './SafeGoogleMapMarkers';
 
 interface CityExplorerGoogleMapProps {
   language: Language;
@@ -51,6 +54,7 @@ interface NearbyCivicPlace {
   primaryType?: string;
 }
 
+const EXPLORER_MAP_ID = 'DEMO_MAP_ID';
 const NYC_DEFAULT_CENTER = { lat: 40.7282, lng: -73.9442 };
 
 const BOROUGH_VIEWS: Record<
@@ -65,38 +69,6 @@ const BOROUGH_VIEWS: Record<
   staten_island: { center: { lat: 40.595, lng: -74.12 }, zoom: 12.0 },
 };
 
-const HotspotMarker: React.FC<{
-  ticket: CivicTicket;
-  isSelected: boolean;
-  onMarkerSelect: (
-    ticket: CivicTicket,
-    marker: google.maps.marker.AdvancedMarkerElement
-  ) => void;
-}> = ({ ticket, isSelected, onMarkerSelect }) => {
-  const [markerRef, marker] = useAdvancedMarkerRef();
-  const meta = CATEGORY_META[ticket.category];
-
-  return (
-    <AdvancedMarker
-      ref={markerRef}
-      position={{ lat: ticket.lat, lng: ticket.lng }}
-      title={`${meta.label}: ${ticket.title}`}
-      zIndex={isSelected ? 1000 : ticket.severity === 'Critical' ? 500 : 100}
-      onClick={() => {
-        if (marker) onMarkerSelect(ticket, marker);
-      }}
-    >
-      <Pin
-        background={meta.color}
-        borderColor={isSelected ? '#FFFFFF' : meta.borderColor}
-        glyphColor="#FFFFFF"
-        glyphText={meta.glyph}
-        scale={isSelected ? 1.25 : 1.0}
-      />
-    </AdvancedMarker>
-  );
-};
-
 const MapCameraController: React.FC<{
   selectedBorough: BoroughId | 'all';
   selectedTicket: CivicTicket | null;
@@ -104,15 +76,23 @@ const MapCameraController: React.FC<{
   const map = useMap();
 
   useEffect(() => {
-    if (!map) return;
-    const view = BOROUGH_VIEWS[selectedBorough];
-    map.panTo(view.center);
-    map.setZoom(view.zoom);
+    if (!isMapContainerReady(map)) return;
+    try {
+      const view = BOROUGH_VIEWS[selectedBorough];
+      map.panTo(view.center);
+      map.setZoom(view.zoom);
+    } catch {
+      // Ignore camera errors if map is tearing down
+    }
   }, [map, selectedBorough]);
 
   useEffect(() => {
-    if (!map || !selectedTicket) return;
-    map.panTo({ lat: selectedTicket.lat, lng: selectedTicket.lng });
+    if (!isMapContainerReady(map) || !selectedTicket) return;
+    try {
+      map.panTo({ lat: selectedTicket.lat, lng: selectedTicket.lng });
+    } catch {
+      // Ignore camera errors if map is tearing down
+    }
   }, [map, selectedTicket?.id]);
 
   return null;
@@ -131,6 +111,13 @@ export const CityExplorerGoogleMap: React.FC<CityExplorerGoogleMapProps> = ({
   const apiStatus = useApiLoadingStatus();
   const placesLib = useMapsLibrary('places');
 
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const [containerReady, setContainerReady] = useState(false);
+  const [mapsFallbackActive, setMapsFallbackActive] = useState<boolean>(() =>
+    isMapsGloballyOffline()
+  );
+  const [mapRetryCount, setMapRetryCount] = useState(0);
+
   const [anchoredMarker, setAnchoredMarker] =
     useState<google.maps.marker.AdvancedMarkerElement | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -146,6 +133,30 @@ export const CityExplorerGoogleMap: React.FC<CityExplorerGoogleMapProps> = ({
   const [briefError, setBriefError] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
+
+  // Verify container DOM HTMLElement is mounted before creating GoogleMap or markers
+  useEffect(() => {
+    const el = mapContainerRef.current;
+    if (el instanceof HTMLElement && el.isConnected) {
+      setContainerReady(true);
+    }
+    return () => setContainerReady(false);
+  }, []);
+
+  // Listen for global Maps offline / quota / auth failure events
+  useEffect(() => {
+    const handleMapsOffline = () => {
+      setAnchoredMarker(null);
+      setInfoOpen(false);
+      setMapsFallbackActive(true);
+    };
+    window.addEventListener('gmp-maps-offline', handleMapsOffline);
+    window.addEventListener('gmp-quota-exceeded', handleMapsOffline);
+    return () => {
+      window.removeEventListener('gmp-maps-offline', handleMapsOffline);
+      window.removeEventListener('gmp-quota-exceeded', handleMapsOffline);
+    };
+  }, []);
 
   const handleMarkerSelect = useCallback(
     (
@@ -163,9 +174,28 @@ export const CityExplorerGoogleMap: React.FC<CityExplorerGoogleMapProps> = ({
     [onSelectTicket, onSelectBorough]
   );
 
-  // Fetch nearby civic places using Places API (New)
+  const handleMarkerRuntimeError = useCallback(() => {
+    setAnchoredMarker(null);
+    setInfoOpen(false);
+    setMapsFallbackActive(true);
+  }, []);
+
+  const handleRetryLiveMap = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.__citypulseMapsOffline = false;
+    }
+    setMapsFallbackActive(false);
+    setMapRetryCount((c) => c + 1);
+  }, []);
+
+  // Fetch nearby civic places using Places API (New) when Maps is online
   useEffect(() => {
-    if (!placesLib || !selectedTicket) {
+    if (
+      !placesLib ||
+      !selectedTicket ||
+      mapsFallbackActive ||
+      isMapsGloballyOffline()
+    ) {
       setNearbyPlaces([]);
       return;
     }
@@ -237,7 +267,7 @@ export const CityExplorerGoogleMap: React.FC<CityExplorerGoogleMapProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [placesLib, selectedTicket?.id]);
+  }, [placesLib, selectedTicket?.id, mapsFallbackActive]);
 
   const handleRunMapsGrounding = async () => {
     if (!selectedTicket || loadingBrief) return;
@@ -303,92 +333,140 @@ export const CityExplorerGoogleMap: React.FC<CityExplorerGoogleMapProps> = ({
     []
   );
 
-  // Wait until the Maps API is fully loaded before mounting its map and markers.
-  const mapReady = hasMapsKey && apiStatus === APILoadingStatus.LOADED;
+  // Strictly wait for Maps API LOADED, container DOM Element mounted, and non-offline state
+  const mapReady =
+    hasMapsKey &&
+    !mapsFallbackActive &&
+    !isMapsGloballyOffline() &&
+    containerReady &&
+    apiStatus === APILoadingStatus.LOADED &&
+    typeof window !== 'undefined' &&
+    Boolean(window.google?.maps);
+
+  const vectorFallbackElement = (
+    <NycFallbackVectorMap
+      mode="explorer"
+      language={language}
+      darkMode={darkMode}
+      tickets={tickets}
+      selectedBorough={selectedBorough}
+      selectedTicket={selectedTicket}
+      onSelectTicket={(ticket) => {
+        onSelectTicket(ticket);
+        onSelectBorough(ticket.borough);
+        setGroundingBrief(null);
+        setGroundingLinks([]);
+        setBriefError(null);
+      }}
+      onSelectBorough={onSelectBorough}
+      onRetryLiveMap={
+        hasMapsKey && apiStatus === APILoadingStatus.LOADED
+          ? handleRetryLiveMap
+          : undefined
+      }
+    />
+  );
 
   return (
     <div className="space-y-3">
-      <div className="relative h-[460px] w-full overflow-hidden rounded-md border border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-950">
+      <div
+        ref={mapContainerRef}
+        className="relative h-[460px] w-full overflow-hidden rounded-md border border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-950"
+      >
         {mapReady ? (
-          <GoogleMap
-            mapId="DEMO_MAP_ID"
-            defaultCenter={NYC_DEFAULT_CENTER}
-            defaultZoom={11}
-            gestureHandling="greedy"
-            colorScheme={darkMode ? ColorScheme.DARK : ColorScheme.LIGHT}
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            style={{ width: '100%', height: '100%' }}
-            onClick={() => setInfoOpen(false)}
+          <MapRuntimeErrorBoundary
+            fallback={vectorFallbackElement}
+            onError={handleMarkerRuntimeError}
+            resetKey={mapRetryCount}
           >
-            <MapCameraController
-              selectedBorough={selectedBorough}
-              selectedTicket={selectedTicket}
-            />
-
-            {tickets.map((ticket) => (
-              <HotspotMarker
-                key={ticket.id}
-                ticket={ticket}
-                isSelected={selectedTicket?.id === ticket.id}
-                onMarkerSelect={handleMarkerSelect}
+            <GoogleMap
+              mapId={EXPLORER_MAP_ID}
+              defaultCenter={NYC_DEFAULT_CENTER}
+              defaultZoom={11}
+              gestureHandling="greedy"
+              colorScheme={darkMode ? ColorScheme.DARK : ColorScheme.LIGHT}
+              internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+              style={{ width: '100%', height: '100%' }}
+              onClick={() => setInfoOpen(false)}
+            >
+              <MapCameraController
+                selectedBorough={selectedBorough}
+                selectedTicket={selectedTicket}
               />
-            ))}
 
-            {infoOpen && selectedTicket && anchoredMarker && (
-              <InfoWindow
-                anchor={anchoredMarker}
-                onCloseClick={() => setInfoOpen(false)}
-              >
-                <div className="max-w-[260px] space-y-1.5 p-0.5 text-slate-900">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    {CATEGORY_META[selectedTicket.category].label} ·{' '}
-                    {selectedTicket.agency}
+              {tickets.map((ticket) => {
+                const meta = CATEGORY_META[ticket.category];
+                const isSelected = selectedTicket?.id === ticket.id;
+                return (
+                  <SafeAdvancedMarker
+                    key={ticket.id}
+                    position={{ lat: ticket.lat, lng: ticket.lng }}
+                    mapId={EXPLORER_MAP_ID}
+                    title={`${meta.label}: ${ticket.title}`}
+                    zIndex={
+                      isSelected
+                        ? 1000
+                        : ticket.severity === 'Critical'
+                        ? 500
+                        : 100
+                    }
+                    pinBackground={meta.color}
+                    pinBorderColor={isSelected ? '#FFFFFF' : meta.borderColor}
+                    pinGlyphColor="#FFFFFF"
+                    pinGlyphText={meta.glyph}
+                    pinScale={isSelected ? 1.25 : 1.0}
+                    isOffline={mapsFallbackActive}
+                    onClick={(marker) => handleMarkerSelect(ticket, marker)}
+                    onMarkerError={handleMarkerRuntimeError}
+                  />
+                );
+              })}
+
+              {infoOpen && selectedTicket && anchoredMarker && (
+                <InfoWindow
+                  anchor={anchoredMarker}
+                  onCloseClick={() => setInfoOpen(false)}
+                >
+                  <div className="max-w-[260px] space-y-1.5 p-0.5 text-slate-900">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      {CATEGORY_META[selectedTicket.category].label} ·{' '}
+                      {selectedTicket.agency}
+                    </div>
+
+                    <div className="text-sm font-bold leading-snug text-slate-900">
+                      {selectedTicket.title}
+                    </div>
+
+                    <div className="text-xs text-slate-700">
+                      {selectedTicket.address}
+                    </div>
+
+                    {selectedTicket.evidencePreviewUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setPhotoModalOpen(true)}
+                        className="mt-1 block w-full cursor-pointer overflow-hidden rounded border border-slate-300"
+                      >
+                        <img
+                          src={selectedTicket.evidencePreviewUrl}
+                          alt={`Evidence for ${selectedTicket.id}`}
+                          referrerPolicy="no-referrer"
+                          className="h-24 w-full object-cover"
+                        />
+                      </button>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-1 text-[11px] text-slate-600">
+                      <span>{selectedTicket.severity}</span>
+                      <span>{selectedTicket.confirmations} merged reports</span>
+                    </div>
                   </div>
-
-                  <div className="text-sm font-bold leading-snug text-slate-900">
-                    {selectedTicket.title}
-                  </div>
-
-                  <div className="text-xs text-slate-700">
-                    {selectedTicket.address}
-                  </div>
-
-                  {selectedTicket.evidencePreviewUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setPhotoModalOpen(true)}
-                      className="mt-1 block w-full cursor-pointer overflow-hidden rounded border border-slate-300"
-                    >
-                      <img
-                        src={selectedTicket.evidencePreviewUrl}
-                        alt={`Evidence for ${selectedTicket.id}`}
-                        referrerPolicy="no-referrer"
-                        className="h-24 w-full object-cover"
-                      />
-                    </button>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-1 text-[11px] text-slate-600">
-                    <span>{selectedTicket.severity}</span>
-                    <span>{selectedTicket.confirmations} merged reports</span>
-                  </div>
-                </div>
-              </InfoWindow>
-            )}
-          </GoogleMap>
+                </InfoWindow>
+              )}
+            </GoogleMap>
+          </MapRuntimeErrorBoundary>
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center space-y-2 p-6 text-center text-slate-600 dark:text-slate-300">
-            <AlertCircle className="h-6 w-6 text-amber-500" />
-
-            <div className="text-sm font-semibold text-[#0F172A] dark:text-white">
-              Google Maps viewport awaiting API key configuration
-            </div>
-
-            <p className="max-w-md text-xs">
-              Check your Google Maps Platform setup or quota status to view live
-              interactive street tiles across all five NYC boroughs.
-            </p>
-          </div>
+          vectorFallbackElement
         )}
       </div>
 
