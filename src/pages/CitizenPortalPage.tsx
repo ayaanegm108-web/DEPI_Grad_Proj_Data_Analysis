@@ -86,6 +86,8 @@ import {
 import { compressImageToDataUrl } from '../utils/compressImage';
 import { normalizeReportTextToEnglish } from '../utils/normalizeReportText';
 
+import { CitizenSectorKey } from '../components/CitizenHomeInteractive';
+
 interface CitizenPortalPageProps {
   language: Language;
   darkMode: boolean;
@@ -97,6 +99,8 @@ interface CitizenPortalPageProps {
   badges: SafetyBadge[];
   userProfile?: UserProfile;
   initialMissionId?: number;
+  initialSector?: CitizenSectorKey | null;
+  onClearInitialSector?: () => void;
   onMergeTicket: (ticketId: string) => void;
   onCompleteMission: (missionId: number, score: number) => void;
 }
@@ -180,6 +184,8 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
   onTabChange,
   tickets,
   userProfile,
+  initialSector,
+  onClearInitialSector,
   onMergeTicket,
   onCompleteMission,
 }) => {
@@ -221,6 +227,94 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
   );
   const [severity, setSeverity] = useState<'Critical' | 'High' | 'Moderate'>('Critical');
   const [submitAnonymously, setSubmitAnonymously] = useState<boolean>(false);
+
+  // Pre-select complaint category & sector when launched from Citizen Home sector cards
+  useEffect(() => {
+    if (!initialSector) return;
+    const presetMap: Record<
+      CitizenSectorKey,
+      {
+        cat: IncidentCategory;
+        sector: ServiceSector;
+        compType: string;
+        sev: 'Critical' | 'High' | 'Moderate';
+        defaultTitle: string;
+        defaultDesc: string;
+        borough: BoroughId;
+        address: string;
+        zip: string;
+        lat: number;
+        lng: number;
+      }
+    > = {
+      water: {
+        cat: 'flooded_manhole',
+        sector: 'Utilities & Infrastructure',
+        compType: 'Sewer',
+        sev: 'High',
+        defaultTitle: 'Flooded storm catch basin causing street ponding',
+        defaultDesc: 'Standing water blocking crosswalk and curb drain after rain.',
+        borough: 'manhattan',
+        address: 'Canal St & Lafayette St, Manhattan, NY 10013',
+        zip: '10013',
+        lat: 40.7181,
+        lng: -74.0005,
+      },
+      housing: {
+        cat: 'housing_heat',
+        sector: 'Housing & Buildings',
+        compType: 'HEAT/HOT WATER',
+        sev: 'High',
+        defaultTitle: 'Residential heat and hot water outage reported',
+        defaultDesc: 'Multi-unit building without hot water or heat since early morning.',
+        borough: 'bronx',
+        address: '890 Grand Concourse & E 161st St, Bronx, NY 10451',
+        zip: '10451',
+        lat: 40.8266,
+        lng: -73.9225,
+      },
+      roads: {
+        cat: 'street_infrastructure',
+        sector: 'Roads & Traffic',
+        compType: 'Traffic Signal Condition',
+        sev: 'High',
+        defaultTitle: 'Malfunctioning traffic signal at busy NYC intersection',
+        defaultDesc: 'Pedestrian signal dark and intersection signal timing out of sync.',
+        borough: 'brooklyn',
+        address: 'Flatbush Ave & Atlantic Ave, Brooklyn, NY 11217',
+        zip: '11217',
+        lat: 40.6844,
+        lng: -73.9776,
+      },
+      health: {
+        cat: 'sanitation',
+        sector: 'Public Health & Environment',
+        compType: 'Sanitation Condition',
+        sev: 'Moderate',
+        defaultTitle: 'Overflowing public sanitation bin and sidewalk debris',
+        defaultDesc: 'Missed corner collection creating blocked pedestrian curb access.',
+        borough: 'queens',
+        address: '74-09 Roosevelt Ave, Jackson Heights, Queens, NY 11372',
+        zip: '11372',
+        lat: 40.7468,
+        lng: -73.8913,
+      },
+    };
+    const p = presetMap[initialSector];
+    setCategory(p.cat);
+    setServiceSector(p.sector);
+    setComplaintType(p.compType);
+    setSeverity(p.sev);
+    setTitle(p.defaultTitle);
+    setDescription(p.defaultDesc);
+    setBorough(p.borough);
+    setAddress(p.address);
+    setZipCode(p.zip);
+    setLat(p.lat);
+    setLng(p.lng);
+    setGpsMode('preset');
+    onClearInitialSector?.();
+  }, [initialSector, onClearInitialSector]);
   const [aiTranscribedInfo, setAiTranscribedInfo] = useState<{
     detectedLanguage: 'ar' | 'en';
     category: IncidentCategory;
@@ -1771,7 +1865,9 @@ export const CitizenPortalPage: React.FC<CitizenPortalPageProps> = ({
                       {t.etaPredictedResolution}
                     </div>
                     <div className="text-sm font-bold text-[#0F172A] dark:text-white font-mono-tabular">
-                      ~{historicalPrediction.etaHours} {t.kpiHoursUnit}
+                      {language === 'ar' ? 'نحو ' : 'Est. '}
+                      {Math.max(1, Math.abs(historicalPrediction.etaHours))}{' '}
+                      {t.kpiHoursUnit}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       ({t.etaBasedOnPrefix}{' '}

@@ -63,11 +63,11 @@ const CITY_PULSE_ANALYTICS_KNOWLEDGE_BASE = `CITY PULSE MUNICIPAL ANALYTICS KNOW
 - Core 2026 Benchmarks: 93.86% closure rate (3,377,859 closed) · 6.1% open backlog (220,967 open) · 60.5% SLA compliance vs 85.0% target (-24.5% shortfall) · 140.27 hrs avg resolution · 7.32 hrs median resolution · ONLINE intake channel 1.80M (50%).
 - Top Agencies: NYPD 1.56M · HPD 0.75M · DSNY 0.48M · DOT 0.34M · DEP 0.30M.
 - Five-Borough Hotspots & Backlog (Total = 3,598,826 Verified Records):
-  * Brooklyn: 1,122,834 records (1.12M · 31.2%) · 66,247 open backlog (5.9%) · 94.10% closure · 137.8 hrs avg / 7.15 hrs median · 61.4% SLA · Equity 91.4/100
+  * Brooklyn: 1,122,835 records (1.12M · 31.2%) · 66,247 open backlog (5.9%) · 94.10% closure · 137.8 hrs avg / 7.15 hrs median · 61.4% SLA · Equity 91.4/100
   * Queens: 914,102 records (0.91M · 25.4%) · 58,045 open backlog (6.4%) · 93.65% closure · 145.9 hrs avg / 7.60 hrs median · 59.8% SLA · Equity 90.2/100
-  * The Bronx: 734,160 records (0.73M · 20.4%) · 54,328 open backlog (7.4%) · 92.60% closure · 162.4 hrs avg / 8.65 hrs median · 55.4% SLA (LOWEST SLA) · Equity 87.6/100
-  * Manhattan: 665,783 records (0.67M · 18.5%) · 35,286 open backlog (5.3%) · 94.70% closure · 118.6 hrs avg / 6.10 hrs median · 64.2% SLA · Equity 94.8/100
-  * Staten Island: 161,947 records (0.16M · 4.5%) · 7,061 open backlog (4.4%) · 95.64% closure · 114.4 hrs avg / 5.90 hrs median · 66.1% SLA · Equity 95.2/100
+  * The Bronx: 712,568 records (0.71M · 19.8%) · 54,328 open backlog (7.4%) · 92.60% closure · 162.4 hrs avg / 8.65 hrs median · 55.4% SLA (LOWEST SLA) · Equity 87.6/100
+  * Manhattan: 698,172 records (0.70M · 19.4%) · 35,286 open backlog (5.3%) · 94.70% closure · 118.6 hrs avg / 6.10 hrs median · 64.2% SLA · Equity 94.8/100
+  * Staten Island: 151,149 records (0.15M · 4.2%) · 7,061 open backlog (4.4%) · 95.64% closure · 114.4 hrs avg / 5.90 hrs median · 66.1% SLA · Equity 95.2/100
 - Peak Reporting Windows: Primary peak 9:00 AM–12:00 PM; secondary evening surge 6:00 PM–9:00 PM; quietest window 4:00 AM–5:00 AM (ideal for proactive crew pre-staging).
 - Municipal Cost Reduction & Proactive Maintenance: 200m Haversine duplicate ticket merger cuts redundant dispatches by 88.4% (saving ~18–24% in field dispatch/fuel/overtime costs); pre-winter HPD boiler sweeps in Bronx/Brooklyn, pre-storm DEP catch-basin clearing in Brooklyn/Queens, and What-If crew rebalancing cut critical emergency triage by 38%.`;
 
@@ -175,20 +175,25 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
   const [micMuted, setMicMuted] = useState(false);
   const [speakerMuted, setSpeakerMuted] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [micLevel, setMicLevel] = useState<number>(0);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Refs for WebSocket & WebAudio (avoids stale closures inside onaudioprocess/onmessage)
+  // Refs for WebSocket & WebAudio (avoids stale closures and prevents browser GC of audio graph nodes)
   const wsRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const inputAudioCtxRef = useRef<AudioContext | null>(null);
   const outputAudioCtxRef = useRef<AudioContext | null>(null);
+  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const silentGainRef = useRef<GainNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextStartTimeRef = useRef<number>(0);
   const micMutedRef = useRef<boolean>(false);
   const speakerMutedRef = useRef<boolean>(false);
   const voiceStatusRef = useRef<VoiceStatus>('idle');
+  const sessionSeqRef = useRef<number>(0);
+  const lastLevelTickRef = useRef<number>(0);
   const liveUserMsgIdRef = useRef<string | null>(null);
   const liveAssistantMsgIdRef = useRef<string | null>(null);
 
@@ -214,15 +219,35 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
   }, []);
 
   const stopVoiceSession = useCallback(() => {
+    sessionSeqRef.current += 1;
     clearScheduledAudio();
 
     if (processorRef.current) {
       try {
+        processorRef.current.onaudioprocess = null;
         processorRef.current.disconnect();
       } catch {
         // ignore
       }
       processorRef.current = null;
+    }
+
+    if (sourceNodeRef.current) {
+      try {
+        sourceNodeRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      sourceNodeRef.current = null;
+    }
+
+    if (silentGainRef.current) {
+      try {
+        silentGainRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      silentGainRef.current = null;
     }
 
     if (micStreamRef.current) {
@@ -241,21 +266,27 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
     }
 
     if (wsRef.current) {
+      const ws = wsRef.current;
+      wsRef.current = null;
       try {
-        if (wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: 'stop' }));
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'stop' }));
         }
-        wsRef.current.close();
+        ws.close();
       } catch {
         // ignore
       }
-      wsRef.current = null;
     }
 
     liveUserMsgIdRef.current = null;
     liveAssistantMsgIdRef.current = null;
     micMutedRef.current = false;
     setMicMuted(false);
+    setMicLevel(0);
     updateVoiceStatus('idle');
   }, [clearScheduledAudio, updateVoiceStatus]);
 
@@ -413,6 +444,28 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
     []
   );
 
+  // Seamlessly sync active role or language into an active Gemini Live session without reconnecting
+  useEffect(() => {
+    if (
+      voiceStatusRef.current === 'idle' ||
+      voiceStatusRef.current === 'connecting' ||
+      !wsRef.current ||
+      wsRef.current.readyState !== WebSocket.OPEN
+    ) {
+      return;
+    }
+    const { contextSummary, liveDataContext } = buildContextStrings();
+    wsRef.current.send(
+      JSON.stringify({
+        type: 'context_update',
+        language,
+        activeRole,
+        contextSummary,
+        liveDataContext,
+      })
+    );
+  }, [activeRole, language, buildContextStrings]);
+
   const startVoiceSession = useCallback(async () => {
     if (voiceStatusRef.current !== 'idle') {
       stopVoiceSession();
@@ -424,10 +477,30 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
       return;
     }
 
+    const currentSeq = sessionSeqRef.current + 1;
+    sessionSeqRef.current = currentSeq;
+
     setVoiceError(null);
+    setMicLevel(0);
     updateVoiceStatus('connecting');
 
     try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+
+      // Create & resume AudioContexts inside user gesture so Safari/Chrome never stay suspended
+      const inputCtx = new AudioCtx({ sampleRate: 16000 });
+      const outputCtx = new AudioCtx({ sampleRate: 24000 });
+      inputAudioCtxRef.current = inputCtx;
+      outputAudioCtxRef.current = outputCtx;
+      await Promise.all([
+        inputCtx.state === 'suspended' ? inputCtx.resume() : Promise.resolve(),
+        outputCtx.state === 'suspended' ? outputCtx.resume() : Promise.resolve(),
+      ]);
+      nextStartTimeRef.current = outputCtx.currentTime;
+
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -435,18 +508,11 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
           autoGainControl: true,
         },
       });
+      if (sessionSeqRef.current !== currentSeq) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
       micStreamRef.current = stream;
-
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
-
-      const inputCtx = new AudioCtx({ sampleRate: 16000 });
-      const outputCtx = new AudioCtx({ sampleRate: 24000 });
-      inputAudioCtxRef.current = inputCtx;
-      outputAudioCtxRef.current = outputCtx;
-      nextStartTimeRef.current = outputCtx.currentTime;
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${protocol}//${window.location.host}/api/gemini/live`;
@@ -456,6 +522,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
       const { contextSummary, liveDataContext } = buildContextStrings();
 
       ws.onopen = () => {
+        if (sessionSeqRef.current !== currentSeq) return;
         ws.send(
           JSON.stringify({
             type: 'init',
@@ -468,6 +535,7 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
       };
 
       ws.onmessage = (event) => {
+        if (sessionSeqRef.current !== currentSeq) return;
         let data: {
           type?: string;
           data?: string;
@@ -483,14 +551,15 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
         if (data.type === 'ready') {
           updateVoiceStatus('listening');
 
-          // Start streaming 16kHz PCM audio from microphone
+          // Start streaming 16kHz PCM audio from microphone (keep nodes in refs to avoid GC)
           const source = inputCtx.createMediaStreamSource(stream);
           const processor = inputCtx.createScriptProcessor(4096, 1, 1);
-          processorRef.current = processor;
-
-          // Route through silent gain so browser runs processor without audio echo
           const silentGain = inputCtx.createGain();
           silentGain.gain.value = 0;
+
+          sourceNodeRef.current = source;
+          processorRef.current = processor;
+          silentGainRef.current = silentGain;
 
           source.connect(processor);
           processor.connect(silentGain);
@@ -498,13 +567,35 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
 
           processor.onaudioprocess = (ev) => {
             if (
-              micMutedRef.current ||
+              sessionSeqRef.current !== currentSeq ||
               !wsRef.current ||
               wsRef.current.readyState !== WebSocket.OPEN
             ) {
               return;
             }
+            if (micMutedRef.current) {
+              const now = performance.now();
+              if (now - lastLevelTickRef.current > 120) {
+                lastLevelTickRef.current = now;
+                setMicLevel(0);
+              }
+              return;
+            }
             const channelData = ev.inputBuffer.getChannelData(0);
+
+            // Compute live RMS energy for reactive audio bars (~15fps)
+            const now = performance.now();
+            if (now - lastLevelTickRef.current > 70) {
+              lastLevelTickRef.current = now;
+              let sumSq = 0;
+              for (let i = 0; i < channelData.length; i += 4) {
+                const v = channelData[i];
+                sumSq += v * v;
+              }
+              const rms = Math.sqrt(sumSq / Math.max(1, channelData.length / 4));
+              setMicLevel(Math.min(1, rms * 6.5));
+            }
+
             const base64Pcm = encodeFloat32To16kPcmBase64(
               channelData,
               inputCtx.sampleRate
@@ -562,11 +653,13 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
       };
 
       ws.onerror = () => {
+        if (sessionSeqRef.current !== currentSeq) return;
         setVoiceError(shell.voiceConnectionError);
         stopVoiceSession();
       };
 
       ws.onclose = () => {
+        if (sessionSeqRef.current !== currentSeq) return;
         if (voiceStatusRef.current !== 'idle') {
           stopVoiceSession();
         }
@@ -598,6 +691,12 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
     const next = !micMuted;
     micMutedRef.current = next;
     setMicMuted(next);
+    if (next) {
+      setMicLevel(0);
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'audio_stream_end' }));
+      }
+    }
   };
 
   const handleToggleSpeakerMute = () => {
@@ -620,6 +719,32 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
       hour: '2-digit',
       minute: '2-digit',
     });
+
+    // If Gemini Live voice session is active, send text directly into the live session so Gemini replies aloud
+    if (
+      voiceStatusRef.current !== 'idle' &&
+      voiceStatusRef.current !== 'connecting' &&
+      wsRef.current &&
+      wsRef.current.readyState === WebSocket.OPEN
+    ) {
+      liveUserMsgIdRef.current = null;
+      liveAssistantMsgIdRef.current = null;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `voice-u-${Date.now()}`,
+          sender: 'user',
+          text,
+          timestamp: nowLabel,
+          source: 'gemini-4-hydrogen',
+          isVoiceTranscript: true,
+        },
+      ]);
+      if (!customText) setInput('');
+      updateVoiceStatus('thinking');
+      wsRef.current.send(JSON.stringify({ type: 'text', text }));
+      return;
+    }
 
     const userMsg: ExtendedChatMessage = {
       id: `u-${Date.now()}`,
@@ -829,28 +954,26 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              {!usingWebhook && (
-                <button
-                  type="button"
-                  onClick={() => void startVoiceSession()}
-                  title={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
-                  aria-label={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    voiceActive
-                      ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700'
-                  }`}
-                >
-                  {voiceActive ? (
-                    <Square className="w-3 h-3 fill-current shrink-0" />
-                  ) : (
-                    <AudioLines className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  )}
-                  <span className="hidden sm:inline">
-                    {voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
-                  </span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => void startVoiceSession()}
+                title={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+                aria-label={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  voiceActive
+                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700'
+                }`}
+              >
+                {voiceActive ? (
+                  <Square className="w-3 h-3 fill-current shrink-0" />
+                ) : (
+                  <AudioLines className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                )}
+                <span className="hidden sm:inline">
+                  {voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+                </span>
+              </button>
 
               {activeRole !== 'researcher' && (
                 <button
@@ -926,27 +1049,64 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
             </div>
           )}
 
-          {/* Live Voice Session Control Bar (Listening / Thinking / Speaking + Mute/Stop) */}
+          {/* Live Voice Session Control Bar (Distinct Listening / Thinking / Speaking + Reactive Meter + Mute/Stop) */}
           {voiceActive && (
             <div
               role="status"
               aria-live="polite"
-              className="px-3.5 py-2.5 border-b border-emerald-500/30 bg-emerald-50/80 dark:bg-emerald-950/35 shrink-0 space-y-1.5"
+              className={`px-3.5 py-3 border-b shrink-0 space-y-2 transition-colors ${
+                voiceStatus === 'speaking'
+                  ? 'border-sky-500/35 bg-sky-50/90 dark:bg-sky-950/35'
+                  : voiceStatus === 'thinking'
+                  ? 'border-indigo-500/35 bg-indigo-50/90 dark:bg-indigo-950/35'
+                  : micMuted
+                  ? 'border-amber-500/35 bg-amber-50/90 dark:bg-amber-950/30'
+                  : 'border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-950/35'
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   {voiceStatus === 'connecting' || voiceStatus === 'thinking' ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#059669] dark:text-[#10B981] shrink-0" />
+                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 shrink-0">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    </span>
                   ) : voiceStatus === 'speaking' ? (
-                    <AudioLines className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" />
+                    <span className="inline-flex items-end justify-center gap-0.5 w-7 h-7 pb-1.5 rounded-full bg-sky-500/15 shrink-0" aria-hidden="true">
+                      <span className="w-0.5 h-2 rounded-full bg-sky-600 dark:bg-sky-400 animate-bounce" style={{ animationDelay: '0ms' }} />
+                      <span className="w-0.5 h-3.5 rounded-full bg-sky-600 dark:bg-sky-400 animate-bounce" style={{ animationDelay: '120ms' }} />
+                      <span className="w-0.5 h-2.5 rounded-full bg-sky-600 dark:bg-sky-400 animate-bounce" style={{ animationDelay: '240ms' }} />
+                    </span>
                   ) : micMuted ? (
-                    <MicOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                      <MicOff className="w-3.5 h-3.5" />
+                    </span>
                   ) : (
-                    <Mic className="w-4 h-4 text-[#059669] dark:text-[#10B981] shrink-0" />
+                    <span className="inline-flex items-end justify-center gap-0.5 w-7 h-7 pb-1.5 rounded-full bg-emerald-500/15 shrink-0" aria-hidden="true">
+                      {[0.45, 0.85, 1, 0.75, 0.45].map((weight, idx) => {
+                        const barPx = Math.max(3, Math.round(3 + micLevel * weight * 13));
+                        return (
+                          <span
+                            key={idx}
+                            className="w-0.5 rounded-full bg-[#059669] dark:bg-[#10B981] transition-[height] duration-75"
+                            style={{ height: `${barPx}px` }}
+                          />
+                        );
+                      })}
+                    </span>
                   )}
-                  <span className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
-                    {voiceStatusLabel}
-                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
+                      {voiceStatusLabel}
+                    </div>
+                    <div className="text-[10px] font-mono-tabular text-slate-600 dark:text-slate-300 truncate">
+                      {(activeRole === 'official'
+                        ? t.roleOfficial
+                        : activeRole === 'researcher'
+                        ? t.roleResearcher
+                        : t.roleCitizen)}{' '}
+                      · 3.60M · 60.5% SLA · 93.86%
+                    </div>
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -1151,25 +1311,23 @@ export const FloatingCopilotDrawer: React.FC<FloatingCopilotDrawerProps> = ({
             }}
             className="px-3 pb-3 pt-2 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0"
           >
-            {!usingWebhook && (
-              <button
-                type="button"
-                onClick={() => void startVoiceSession()}
-                aria-label={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
-                title={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
-                className={`inline-flex items-center justify-center w-9 h-9 rounded-md border transition-colors cursor-pointer shrink-0 ${
-                  voiceActive
-                    ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-700'
-                    : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-emerald-500 hover:text-[#059669] dark:hover:text-[#10B981]'
-                }`}
-              >
-                {voiceActive ? (
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                ) : (
-                  <Mic className="w-4 h-4" />
-                )}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => void startVoiceSession()}
+              aria-label={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+              title={voiceActive ? shell.voiceStopBtn : shell.voiceStartBtn}
+              className={`inline-flex items-center justify-center w-9 h-9 rounded-md border transition-colors cursor-pointer shrink-0 ${
+                voiceActive
+                  ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-700'
+                  : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-emerald-500 hover:text-[#059669] dark:hover:text-[#10B981]'
+              }`}
+            >
+              {voiceActive ? (
+                <Square className="w-3.5 h-3.5 fill-current" />
+              ) : (
+                <Mic className="w-4 h-4" />
+              )}
+            </button>
 
             <input
               type="text"

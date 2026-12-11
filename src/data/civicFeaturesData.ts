@@ -91,11 +91,11 @@ export function predictHistoricalResolution(
 ): HistoricalEtaPrediction {
   const entry = AGENCY_PREDICTOR_DIRECTORY[category];
   const bMeta = BOROUGH_ETA_MULTIPLIERS[borough];
-  const etaHours = Math.max(1, Math.round(entry.baseHours * bMeta.factor));
+  const etaHours = Math.max(1, Math.abs(Math.round(entry.baseHours * bMeta.factor)));
 
   return {
     etaHours,
-    etaLabel: `~${etaHours} ${etaHours === 1 ? 'hour' : 'hours'}`,
+    etaLabel: `Est. ${etaHours} ${etaHours === 1 ? 'hour' : 'hours'}`,
     agencyShort: entry.short,
     agencyFull: entry.full,
     boroughName: bMeta.name,

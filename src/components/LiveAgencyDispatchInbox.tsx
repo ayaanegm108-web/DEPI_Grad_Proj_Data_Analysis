@@ -194,7 +194,9 @@ export const LiveAgencyDispatchInbox: React.FC<LiveAgencyDispatchInboxProps> = (
                       <span>
                         GPS: {msg.lat.toFixed(4)}, {msg.lng.toFixed(4)}
                       </span>
-                      <span>ETA: ~{msg.predictedEtaHours}h</span>
+                      <span>
+                        ETA: Est. {Math.max(1, Math.abs(msg.predictedEtaHours))}h
+                      </span>
                     </div>
                   </div>
 

@@ -95,11 +95,11 @@ AUTHORITATIVE CITY PULSE ANALYTICAL MODEL (3,598,826 VERIFIED NYC 311 RECORDS / 
   4. Water & Sewer — 8.4% (~0.30M records) · Agencies: DEP, ConEd/FDNY joint hazard desk · Top issues: Flooded Manholes, Clogged Catch Basins, Water Main Breaks, Sewer Backups, Storm Runoff.
 
 FIVE-BOROUGH HOTSPOTS, BACKLOG & SLA PERFORMANCE (SUMMING TO 3,598,826 VERIFIED RECORDS):
-- Brooklyn (BK) — HIGHEST VOLUME & HIGHEST BACKLOG: 1,122,834 records (1.12M · 31.2% share) · 66,247 open backlog (5.9%) · 94.10% closure rate · 137.8 hrs avg / 7.15 hrs median · 61.4% SLA compliance · Equity Index 91.4/100 · Hotspots: Illegal Parking, Sanitation, Flooded Manholes.
+- Brooklyn (BK) — HIGHEST VOLUME & HIGHEST BACKLOG: 1,122,835 records (1.12M · 31.2% share) · 66,247 open backlog (5.9%) · 94.10% closure rate · 137.8 hrs avg / 7.15 hrs median · 61.4% SLA compliance · Equity Index 91.4/100 · Hotspots: Illegal Parking, Sanitation, Flooded Manholes.
 - Queens (QN) — #2 VOLUME & BACKLOG: 914,102 records (0.91M · 25.4% share) · 58,045 open backlog (6.4%) · 93.65% closure rate · 145.9 hrs avg / 7.60 hrs median · 59.8% SLA compliance · Equity Index 90.2/100 · Hotspots: Street Conditions, Downed Wires, Blocked Driveways.
-- The Bronx (BX) — LOWEST SLA COMPLIANCE & EQUITY PRIORITY: 734,160 records (0.73M · 20.4% share) · 54,328 open backlog (7.4%) · 92.60% closure rate · 162.4 hrs avg / 8.65 hrs median · 55.4% SLA compliance · Equity Index 87.6/100 (7.2-pt gap vs. Manhattan) · Hotspots: Heat/Hot Water, Gas Leaks, Fire Safety.
-- Manhattan (MN) — FASTEST HIGH-DENSITY TURNAROUND: 665,783 records (0.67M · 18.5% share) · 35,286 open backlog (5.3%) · 94.70% closure rate · 118.6 hrs avg / 6.10 hrs median · 64.2% SLA compliance · Equity Index 94.8/100 · Hotspots: Residential/Commercial Noise, Curbside Compliance.
-- Staten Island (SI) — LOWEST VOLUME & HIGHEST SLA: 161,947 records (0.16M · 4.5% share) · 7,061 open backlog (4.4%) · 95.64% closure rate · 114.4 hrs avg / 5.90 hrs median · 66.1% SLA compliance · Equity Index 95.2/100 · Hotspots: Storm Drainage, Street Lighting, Park Hazards.
+- The Bronx (BX) — LOWEST SLA COMPLIANCE & EQUITY PRIORITY: 712,568 records (0.71M · 19.8% share) · 54,328 open backlog (7.4%) · 92.60% closure rate · 162.4 hrs avg / 8.65 hrs median · 55.4% SLA compliance · Equity Index 87.6/100 (7.2-pt gap vs. Manhattan) · Hotspots: Heat/Hot Water, Gas Leaks, Fire Safety.
+- Manhattan (MN) — FASTEST HIGH-DENSITY TURNAROUND: 698,172 records (0.70M · 19.4% share) · 35,286 open backlog (5.3%) · 94.70% closure rate · 118.6 hrs avg / 6.10 hrs median · 64.2% SLA compliance · Equity Index 94.8/100 · Hotspots: Residential/Commercial Noise, Curbside Compliance.
+- Staten Island (SI) — LOWEST VOLUME & HIGHEST SLA: 151,149 records (0.15M · 4.2% share) · 7,061 open backlog (4.4%) · 95.64% closure rate · 114.4 hrs avg / 5.90 hrs median · 66.1% SLA compliance · Equity Index 95.2/100 · Hotspots: Storm Drainage, Street Lighting, Park Hazards.
 
 SLA BENCHMARKS, AGENCIES & INTAKE CHANNELS:
 - Citywide Closure Rate: 93.86% (3,377,859 closed) | Open Backlog: 6.1% (220,967 open).
@@ -2157,6 +2157,43 @@ Rules:
     }
   });
 
+  const buildLiveVoiceInstruction = (params: {
+    language?: string;
+    activeRole?: string;
+    contextSummary?: string;
+    liveDataContext?: string;
+  }) => {
+    const langCode = typeof params.language === 'string' ? params.language : 'en';
+    const roleCode = typeof params.activeRole === 'string' ? params.activeRole : 'citizen';
+    const langName = LANGUAGE_NAMES_FOR_TRIAGE[langCode] || 'English';
+    const roleLabel =
+      roleCode === 'official'
+        ? 'Government Official / Mayor (prioritize SLA compliance 60.5% vs 85.0% target, Live Dispatch triage, five-borough backlog, agency bottlenecks, and Bronx equity gap)'
+        : roleCode === 'researcher'
+        ? 'Data Researcher / Analyst (prioritize 2026 NYC 311 dataset structure, 3,598,826 verified rows, star schema tables Fact-NYC311-Rwquests / Dim-Agency / Dim-Location / Dim-Date / Dim-ComplaintType, and statistical trends)'
+        : 'Citizen / NYC Resident (prioritize filing 311 reports, 200m Safety Radar & emergency steps, neighborhood metrics, and clear friendly answers)';
+
+    const contextSnippet =
+      typeof params.contextSummary === 'string'
+        ? params.contextSummary.slice(0, 1200)
+        : '';
+    const liveSnapshot =
+      typeof params.liveDataContext === 'string'
+        ? params.liveDataContext.slice(0, 4500)
+        : '';
+
+    return [
+      NYC_311_DATASET_SYSTEM_INSTRUCTION,
+      `ACTIVE USER ROLE: ${roleLabel}.`,
+      `SPOKEN LANGUAGE: Respond naturally and concisely in ${langName} (seamlessly matching the user's spoken language if they switch mid-conversation).`,
+      'VOICE CONVERSATION STYLE: Speak clearly, warmly, and concisely (2 to 4 crisp spoken sentences ideal for live executive demos) without reading markdown symbols, asterisks, or bullet characters aloud. Ground answers in the verified 2026 City Pulse figures: 3,598,826 verified records (3.60M), 60.5% SLA compliance vs 85.0% target, 93.86% closure rate, 140.27 hrs average resolution, and 7.32 hrs median resolution.',
+      contextSnippet ? `ACTIVE WORKSPACE CONTEXT: ${contextSnippet}` : '',
+      liveSnapshot ? `LIVE CITY PULSE DATA CONTEXT:\n${liveSnapshot}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  };
+
   liveWss.on('connection', (clientWs: WebSocket) => {
     let liveSession: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null =
       null;
@@ -2182,11 +2219,35 @@ Rules:
       }
     };
 
+    const withLiveSession = (
+      fn: (session: NonNullable<typeof liveSession>) => void
+    ) => {
+      if (closed) return;
+      if (liveSession) {
+        try {
+          fn(liveSession);
+        } catch {
+          // session already closed
+        }
+      } else if (sessionReadyPromise) {
+        void sessionReadyPromise.then(() => {
+          if (liveSession && !closed) {
+            try {
+              fn(liveSession);
+            } catch {
+              // session already closed
+            }
+          }
+        });
+      }
+    };
+
     clientWs.on('message', (raw) => {
       if (closed) return;
       let msg: {
         type?: string;
         data?: string;
+        text?: string;
         language?: string;
         activeRole?: string;
         contextSummary?: string;
@@ -2199,36 +2260,7 @@ Rules:
       }
 
       if (msg.type === 'init' && !sessionReadyPromise) {
-        const langCode = typeof msg.language === 'string' ? msg.language : 'en';
-        const roleCode =
-          typeof msg.activeRole === 'string' ? msg.activeRole : 'citizen';
-        const langName = LANGUAGE_NAMES_FOR_TRIAGE[langCode] || 'English';
-        const roleLabel =
-          roleCode === 'official'
-            ? 'Government Official / Mayor (focus on SLA compliance, dispatch triage, borough backlog, agency operations, and equity)'
-            : roleCode === 'researcher'
-            ? 'Data Researcher / Analyst (focus on 2026 NYC 311 dataset structure, star schema tables, borough statistics, and trends)'
-            : 'Citizen / NYC Resident (focus on filing 311 reports, public safety tips, neighborhood status, and clear helpful answers)';
-
-        const contextSnippet =
-          typeof msg.contextSummary === 'string'
-            ? msg.contextSummary.slice(0, 1200)
-            : '';
-        const liveSnapshot =
-          typeof msg.liveDataContext === 'string'
-            ? msg.liveDataContext.slice(0, 4500)
-            : '';
-
-        const voiceInstruction = [
-          NYC_311_DATASET_SYSTEM_INSTRUCTION,
-          `ACTIVE USER ROLE: ${roleLabel}.`,
-          `SPOKEN LANGUAGE: Respond naturally and concisely in ${langName} (matching the user's spoken language if they switch).`,
-          'VOICE CONVERSATION STYLE: Keep spoken answers clear, warm, and concise (2 to 4 short sentences) without reading markdown symbols, asterisks, or raw bullet syntax aloud. Always cite verified 2026 City Pulse numbers accurately (3,598,826 total records / 3.60M, 60.5% SLA vs 85.0% target, 93.86% closure rate, 140.27 hrs average resolution, 7.32 hrs median).',
-          contextSnippet ? `ACTIVE WORKSPACE CONTEXT: ${contextSnippet}` : '',
-          liveSnapshot ? `LIVE CITY PULSE DATA CONTEXT:\n${liveSnapshot}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n\n');
+        const voiceInstruction = buildLiveVoiceInstruction(msg);
 
         sessionReadyPromise = (async () => {
           try {
@@ -2277,14 +2309,40 @@ Rules:
                   }
                 },
                 onerror: (errEvent: unknown) => {
-                  const errMsg =
+                  const extracted =
                     errEvent instanceof Error
                       ? errEvent.message
+                      : typeof errEvent === 'object' &&
+                        errEvent !== null &&
+                        'message' in errEvent &&
+                        typeof (errEvent as { message?: unknown }).message === 'string'
+                      ? (errEvent as { message: string }).message
                       : 'Gemini Live voice session error.';
-                  safeSend({ type: 'error', message: errMsg });
+                  console.error('[gemini-live] Upstream Live session error:', extracted);
+                  safeSend({ type: 'error', message: extracted });
                 },
-                onclose: () => {
-                  safeSend({ type: 'closed' });
+                onclose: (closeEvent: unknown) => {
+                  const code =
+                    typeof closeEvent === 'object' &&
+                    closeEvent !== null &&
+                    'code' in closeEvent
+                      ? Number((closeEvent as { code?: unknown }).code)
+                      : 1000;
+                  const reason =
+                    typeof closeEvent === 'object' &&
+                    closeEvent !== null &&
+                    'reason' in closeEvent &&
+                    typeof (closeEvent as { reason?: unknown }).reason === 'string'
+                      ? (closeEvent as { reason: string }).reason
+                      : '';
+                  if (!closed && code !== 1000 && code !== 1001 && reason) {
+                    safeSend({
+                      type: 'error',
+                      message: `Live voice connection closed (${code}): ${reason}`,
+                    });
+                  } else {
+                    safeSend({ type: 'closed' });
+                  }
                   closeAll();
                 },
               },
@@ -2308,27 +2366,34 @@ Rules:
 
       if (msg.type === 'audio' && typeof msg.data === 'string') {
         const audioData = msg.data;
-        if (liveSession) {
-          try {
-            liveSession.sendRealtimeInput({
-              audio: { data: audioData, mimeType: 'audio/pcm;rate=16000' },
-            });
-          } catch {
-            // session closed
-          }
-        } else if (sessionReadyPromise) {
-          void sessionReadyPromise.then(() => {
-            if (liveSession && !closed) {
-              try {
-                liveSession.sendRealtimeInput({
-                  audio: { data: audioData, mimeType: 'audio/pcm;rate=16000' },
-                });
-              } catch {
-                // session closed
-              }
-            }
+        withLiveSession((session) => {
+          session.sendRealtimeInput({
+            audio: { data: audioData, mimeType: 'audio/pcm;rate=16000' },
           });
-        }
+        });
+        return;
+      }
+
+      if (msg.type === 'audio_stream_end') {
+        withLiveSession((session) => {
+          session.sendRealtimeInput({ audioStreamEnd: true });
+        });
+        return;
+      }
+
+      if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
+        const cleanText = msg.text.trim().slice(0, 1200);
+        withLiveSession((session) => {
+          session.sendRealtimeInput({ text: cleanText });
+        });
+        return;
+      }
+
+      if (msg.type === 'context_update') {
+        const updatedInstruction = buildLiveVoiceInstruction(msg);
+        withLiveSession((session) => {
+          session.sendContextUpdate({ systemInstruction: updatedInstruction });
+        });
         return;
       }
 

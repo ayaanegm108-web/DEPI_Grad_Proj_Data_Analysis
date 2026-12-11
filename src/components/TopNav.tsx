@@ -1,5 +1,5 @@
-import React from 'react';
-import { Menu, Settings } from 'lucide-react';
+import React, { useState } from 'react';
+import { Bell, Menu, Settings } from 'lucide-react';
 import { AppRole, PageId, ThemeSettings, UserProfile } from '../types';
 import {
   getUiStrings,
@@ -7,12 +7,12 @@ import {
   isRtlLanguage,
   TRANSLATIONS,
 } from '../i18n';
+import { getCitizenHomeStrings } from '../i18nCitizenHome';
 import { useCityData } from '../context/CityDataContext';
 import { useFirebase } from '../context/FirebaseContext';
-import { CITIZEN_2026_CORE } from '../data/citizen2026Baseline';
-import { OFFICIAL_2026_CORE } from '../data/official2026Baseline';
 import { CityPulseLogo } from './CityPulseLogo';
 import { CitizenAvatar } from './CitizenAvatar';
+import { SafetyRadarNotificationPopover } from './SafetyRadarNotificationPopover';
 
 interface TopNavProps {
   activePage: PageId;
@@ -42,22 +42,21 @@ export const TopNav: React.FC<TopNavProps> = ({
   const t = TRANSLATIONS[theme.language];
   const ui = getUiStrings(theme.language);
   const shell = getWorkspaceShellStrings(theme.language);
+  const cs = getCitizenHomeStrings(theme.language);
   const isAr = isRtlLanguage(theme.language);
 
-  const { metrics, statsOverride } = useCityData();
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const {
+    unreadNotificationCount,
+    activeProximityHazard,
+    setFocusedHazardTicketId,
+  } = useCityData();
   const { user: firebaseUser } = useFirebase();
 
-  const isCitizen = activeRole === 'citizen';
   const isOfficial = activeRole === 'official';
   const isResearcher = activeRole === 'researcher';
 
-  const officialTotalRecords =
-    (typeof statsOverride?.totalRequests === 'number' &&
-    statsOverride.totalRequests > 0
-      ? Math.round(statsOverride.totalRequests)
-      : OFFICIAL_2026_CORE.totalRequests) + metrics.newlySubmittedCount;
-
-  // Active role's main section tabs (clean, separate per role)
+  // Active role's main section tabs (clean, single-row, separate per role)
   const navItems: Array<{ id: PageId; label: string }> = isOfficial
     ? [
         { id: 'official_overview', label: ui.officialNav.explorer },
@@ -87,16 +86,21 @@ export const TopNav: React.FC<TopNavProps> = ({
   const avatarDisplayName =
     firebaseUser?.displayName || profile.fullName || shell.guestExplorerName;
   const isProfileActive = activePage === 'account';
+  const alertBadgeCount =
+    unreadNotificationCount + (activeProximityHazard ? 1 : 0);
 
   return (
-    <div className="sticky top-0 z-20 bg-[#F8FAFC]/95 dark:bg-[#090D16]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/90">
-      {/* Ultra-Clean 3-Zone Top Header: [Drawer Toggle + Brand] — [Active Role Tabs] — [Compact Gear + Profile Avatar] */}
+    <div className="sticky top-0 z-20 bg-[#F8FAFC]/95 dark:bg-[#061324]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/90">
+      {/* Ultra-Clean Single-Row 3-Zone Top Header (Zero Secondary Sub-Banner Strip) */}
       <header className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 h-14 flex items-center justify-between gap-6">
         {/* Zone 1: Navigation Drawer Toggle + Single CITY PULSE Brand Logo */}
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={onToggleSidebar}
+            onClick={() => {
+              setNotificationsOpen(false);
+              onToggleSidebar();
+            }}
             aria-label={shell.openSidebarAria}
             aria-expanded={sidebarOpen}
             title={shell.openSidebarAria}
@@ -145,11 +149,14 @@ export const TopNav: React.FC<TopNavProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Gemini-Style Compact Gear Icon + Clickable Profile Avatar (Consistent Across All 3 Roles) */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: Settings Gear + Notification Bell (200m Safety Radar) + Profile Avatar */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
-            onClick={onOpenSettings}
+            onClick={() => {
+              setNotificationsOpen(false);
+              onOpenSettings();
+            }}
             aria-label={shell.openSettingsAria}
             aria-expanded={settingsOpen}
             title={shell.settingsBtnLabel}
@@ -164,13 +171,37 @@ export const TopNav: React.FC<TopNavProps> = ({
 
           <button
             type="button"
-            onClick={onOpenProfile}
+            data-radar-bell-trigger="true"
+            onClick={() => setNotificationsOpen((prev) => !prev)}
+            aria-label={cs.notifBellAria}
+            aria-expanded={notificationsOpen}
+            title={cs.notifDrawerTitle}
+            className={`relative inline-flex items-center justify-center w-9 h-9 rounded-full transition-colors cursor-pointer shrink-0 ${
+              notificationsOpen
+                ? 'bg-[#0FAB7D]/15 text-[#059669] dark:text-[#0FAB7D]'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/75 dark:hover:bg-slate-800 hover:text-[#0F172A] dark:hover:text-white'
+            }`}
+          >
+            <Bell className="w-[18px] h-[18px]" />
+            {alertBadgeCount > 0 && (
+              <span className="absolute top-1 end-1 min-w-[16px] h-4 px-1 rounded-full bg-[#0FAB7D] text-[#031410] text-[10px] font-mono-tabular font-bold leading-4 text-center">
+                {alertBadgeCount > 9 ? '9+' : alertBadgeCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setNotificationsOpen(false);
+              onOpenProfile();
+            }}
             aria-label={shell.openProfileAria}
             aria-current={isProfileActive ? 'page' : undefined}
             title={`${avatarDisplayName} · ${shell.profileModalTitle}`}
             className={`inline-flex items-center justify-center rounded-full p-0.5 transition-all cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
               isProfileActive
-                ? 'ring-2 ring-[#10B981] ring-offset-2 ring-offset-[#F8FAFC] dark:ring-offset-[#090D16]'
+                ? 'ring-2 ring-[#10B981] ring-offset-2 ring-offset-[#F8FAFC] dark:ring-offset-[#061324]'
                 : 'hover:ring-2 hover:ring-slate-300 dark:hover:ring-slate-600'
             }`}
           >
@@ -186,33 +217,16 @@ export const TopNav: React.FC<TopNavProps> = ({
         </div>
       </header>
 
-      {/* Quiet Single-Line 2026 Dataset Baseline Strip (Desktop / Tablet only) */}
-      <div className="hidden sm:block bg-slate-100/75 dark:bg-[#0C1220] border-t border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8 py-1.5 flex items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">
-          <div className="min-w-0 truncate font-mono-tabular">
-            {isCitizen
-              ? `${ui.utilityPrefix} · ${(
-                  CITIZEN_2026_CORE.totalRequests + metrics.newlySubmittedCount
-                ).toLocaleString()} (${CITIZEN_2026_CORE.shortTotalLabel}) · ${
-                  ui.activeRolePrefix
-                }: ${ui.roles.citizen.label}`
-              : isOfficial
-              ? `${ui.utilityPrefix} · ${officialTotalRecords.toLocaleString()} (${
-                  OFFICIAL_2026_CORE.shortTotalCompact
-                }) · ${ui.activeRolePrefix}: ${ui.roles.official.label}`
-              : `${ui.utilityPrefix} · ${metrics.totalRequests.toLocaleString()} (3.60M) · ${
-                  ui.activeRolePrefix
-                }: ${ui.roles.researcher.label}`}
-          </div>
-          <span className="shrink-0 text-[11px] font-mono-tabular text-emerald-700 dark:text-[#10B981]">
-            {isCitizen || isOfficial
-              ? ui.liveSync2026
-              : metrics.newlySubmittedCount > 0
-              ? `+${metrics.newlySubmittedCount} ${ui.live}`
-              : ui.liveSync2026}
-          </span>
-        </div>
-      </div>
+      {/* 200m Proximity Safety Radar & Hazard Alerts Popover */}
+      <SafetyRadarNotificationPopover
+        open={notificationsOpen}
+        language={theme.language}
+        onClose={() => setNotificationsOpen(false)}
+        onViewHazardOnMap={(hazardTicket) => {
+          setFocusedHazardTicketId(hazardTicket.id);
+          onNavigate(isOfficial ? 'official_overview' : 'explorer');
+        }}
+      />
     </div>
   );
 };

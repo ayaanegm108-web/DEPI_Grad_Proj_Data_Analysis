@@ -21,6 +21,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomePage } from './pages/HomePage';
 import { CityExplorerPage } from './pages/CityExplorerPage';
 import { CitizenPortalPage } from './pages/CitizenPortalPage';
+import { CitizenSectorKey } from './components/CitizenHomeInteractive';
 import { AnalyticsHubPage } from './pages/AnalyticsHubPage';
 import { AccountCopilotPage, ProfilePageTab } from './pages/AccountCopilotPage';
 import { OfficialDispatchPage } from './pages/OfficialDispatchPage';
@@ -102,6 +103,7 @@ function AppContent() {
   );
   const [appliedCloudPrefsForUid, setAppliedCloudPrefsForUid] = useState<string | null>(null);
   const [citizenTab, setCitizenTab] = useState<'report' | 'academy'>('report');
+  const [preselectedSector, setPreselectedSector] = useState<CitizenSectorKey | null>(null);
   const [academyMissionId, setAcademyMissionId] = useState<number>(1);
   // Closed by default on load for generous breathing room & zero visual clutter
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
@@ -448,6 +450,12 @@ function AppContent() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onNavigate={handleNavigate}
+            onStartSectorReport={(sector) => {
+              setPreselectedSector(sector);
+              setCitizenTab('report');
+              setActivePage('citizen');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         )}
 
@@ -475,6 +483,8 @@ function AppContent() {
             badges={badges}
             userProfile={profile}
             initialMissionId={academyMissionId}
+            initialSector={preselectedSector}
+            onClearInitialSector={() => setPreselectedSector(null)}
             onMergeTicket={handleMergeTicket}
             onCompleteMission={handleCompleteMission}
           />
